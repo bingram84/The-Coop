@@ -35,7 +35,7 @@ export function CoopsView({
   birds: Bird[];
   role: MemberRole;
   onCreate: (input: CoopInput) => Promise<void>;
-  onUpdate: (coopId: string, input: CoopInput) => Promise<void>;
+  onUpdate: (coopId: string, input: CoopInput, originalFeedStockLbs: number) => Promise<void>;
   onDelete: (coopId: string) => Promise<void>;
   onSelectCoop: (coopId: string) => void;
 }) {
@@ -43,15 +43,20 @@ export function CoopsView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<CoopInput>(EMPTY_COOP);
   const [saving, setSaving] = useState(false);
+  const [originalFeedStockLbs, setOriginalFeedStockLbs] = useState(0);
+  const [saveError, setSaveError] = useState('');
 
   const openAdd = () => {
     setEditingId(null);
+    setSaveError('');
     setForm(EMPTY_COOP);
     setModalOpen(true);
   };
 
   const openEdit = (c: Coop) => {
     setEditingId(c.id);
+    setOriginalFeedStockLbs(c.feedStockLbs);
+    setSaveError('');
     setForm({
       name: c.name,
       purpose: c.purpose,
@@ -69,13 +74,16 @@ export function CoopsView({
     e.preventDefault();
     if (!form.name.trim()) return;
     setSaving(true);
+    setSaveError('');
     try {
       if (editingId) {
-        await onUpdate(editingId, form);
+        await onUpdate(editingId, form, originalFeedStockLbs);
       } else {
         await onCreate(form);
       }
       setModalOpen(false);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save this coop.');
     } finally {
       setSaving(false);
     }
@@ -92,7 +100,7 @@ export function CoopsView({
           <button
             type="button"
             onClick={openAdd}
-            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             Add Coop
@@ -112,7 +120,7 @@ export function CoopsView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {coops.map((c) => {
-            const count = birds.filter((b) => b.coopId === c.id && b.status !== 'harvested' && b.status !== 'sold' && b.status !== 'deceased').length;
+            const count = birds.filter((b) => b.verificationStatus === 'verified' && b.coopId === c.id && b.status !== 'harvested' && b.status !== 'sold' && b.status !== 'deceased').length;
             const pct = feedPct(c);
             const low = isLowFeed(c);
             const daysLeft = daysRemainingFeed(c);
@@ -153,13 +161,13 @@ export function CoopsView({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <span className="text-[#475569]">Feed silo</span>
-                      <span className={`font-mono tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#15803D]'}`}>
+                      <span className={`font-mono tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#007A55]'}`}>
                         {c.feedStockLbs} / {c.feedCapacityLbs} lbs ({pct}%{low ? ' Low' : ''})
                       </span>
                     </div>
                     <div className="h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all ${low ? 'bg-[#D97706]' : 'bg-[#166534]'}`}
+                        className={`h-full rounded-full transition-all ${low ? 'bg-[#D97706]' : 'bg-[#006045]'}`}
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -178,7 +186,7 @@ export function CoopsView({
                   <button
                     type="button"
                     onClick={() => onSelectCoop(c.id)}
-                    className="font-medium text-[#166534] hover:underline cursor-pointer"
+                    className="font-medium text-[#006045] hover:underline cursor-pointer"
                   >
                     Filter dashboard
                   </button>
@@ -205,6 +213,7 @@ export function CoopsView({
               </button>
             </div>
             <form onSubmit={handleSubmit} className="space-y-4">
+              {saveError && <p role="alert" className="text-sm text-[#B91C1C]">{saveError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
                   Coop Name
@@ -214,7 +223,7 @@ export function CoopsView({
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
                     placeholder="Layer Tractor"
-                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                   />
                 </label>
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
@@ -222,7 +231,7 @@ export function CoopsView({
                   <select
                     value={form.purpose}
                     onChange={(e) => setForm({ ...form, purpose: e.target.value as CoopPurpose })}
-                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg bg-white focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg bg-white focus:outline-none focus:border-[#006045]"
                   >
                     <option value="layer">Egg Layers</option>
                     <option value="meat">Meat / Broilers</option>
@@ -232,6 +241,11 @@ export function CoopsView({
                   </select>
                 </label>
               </div>
+              {editingId && (
+                <p className="text-xs text-[#475569]">
+                  Feed stock edits adjust the balance shown when this form opened; later feed logs are preserved.
+                </p>
+              )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
@@ -242,7 +256,7 @@ export function CoopsView({
                     max={50000}
                     value={form.capacity}
                     onChange={(e) => setForm({ ...form, capacity: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                   />
                 </label>
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
@@ -253,7 +267,7 @@ export function CoopsView({
                     step="0.1"
                     value={form.feedStockLbs}
                     onChange={(e) => setForm({ ...form, feedStockLbs: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                   />
                 </label>
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
@@ -263,7 +277,7 @@ export function CoopsView({
                     min={1}
                     value={form.feedCapacityLbs}
                     onChange={(e) => setForm({ ...form, feedCapacityLbs: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                   />
                 </label>
                 <label className="block space-y-1 text-xs font-medium text-[#0F172A]">
@@ -274,7 +288,7 @@ export function CoopsView({
                     step="0.1"
                     value={form.dailyFeedBurnLbs}
                     onChange={(e) => setForm({ ...form, dailyFeedBurnLbs: Number(e.target.value) })}
-                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                    className="w-full px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                   />
                 </label>
               </div>
@@ -287,7 +301,7 @@ export function CoopsView({
                   max={80}
                   value={form.lowFeedThresholdPct}
                   onChange={(e) => setForm({ ...form, lowFeedThresholdPct: Number(e.target.value) })}
-                  className="w-32 px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                  className="w-32 px-3 py-2 text-sm font-mono border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                 />
               </label>
 
@@ -299,7 +313,7 @@ export function CoopsView({
                   value={form.notes}
                   onChange={(e) => setForm({ ...form, notes: e.target.value })}
                   placeholder="Bedding type, pasture rotation, biosecurity note..."
-                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#166534]"
+                  className="w-full px-3 py-2 text-sm border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#006045]"
                 />
               </label>
 
@@ -314,7 +328,7 @@ export function CoopsView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-60 cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-60 cursor-pointer"
                 >
                   {saving ? 'Saving...' : editingId ? 'Save Changes' : 'Create Coop'}
                 </button>

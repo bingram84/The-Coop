@@ -13,6 +13,7 @@ export function ScheduleView({
   coops,
   tasks,
   role,
+  canExport,
   selectedCoopId,
   onCreateTask,
   onCompleteTask,
@@ -22,6 +23,7 @@ export function ScheduleView({
   coops: Coop[];
   tasks: MaintenanceTask[];
   role: MemberRole;
+  canExport: boolean;
   selectedCoopId: string;
   onCreateTask: (input: {
     coopId: string;
@@ -91,7 +93,7 @@ export function ScheduleView({
           <p className="text-sm text-[#475569]">Recurring cleaning, water sanitization, biosecurity, and treatment withdrawal reminders.</p>
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#F0FDF4] rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-[#ECFDF5] rounded-lg">
             {([
               { id: 'all', label: 'All' },
               { id: 'due', label: 'Due / Overdue' },
@@ -112,7 +114,7 @@ export function ScheduleView({
           <button
             type="button"
             onClick={() => exportMaintenanceCsv(visible, coopNames)}
-            disabled={visible.length === 0}
+            disabled={!canExport || visible.length === 0}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
@@ -207,7 +209,7 @@ export function ScheduleView({
           <button
             type="submit"
             disabled={saving || coops.length === 0}
-            className="px-4 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {saving ? 'Adding...' : 'Add Schedule'}
           </button>
@@ -249,7 +251,7 @@ export function ScheduleView({
                   <button
                     type="button"
                     onClick={() => void onCompleteTask(t)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7] rounded-lg cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#ECFDF5] text-[#006045] hover:bg-[#DCFCE7] rounded-lg cursor-pointer whitespace-nowrap"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     Mark Done
@@ -258,7 +260,7 @@ export function ScheduleView({
                     <button
                       type="button"
                       onClick={() => onVerifyTask(t.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#166534] text-white rounded-lg cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-[#006045] text-white rounded-lg cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Verify

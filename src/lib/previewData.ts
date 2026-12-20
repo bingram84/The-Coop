@@ -17,7 +17,7 @@ export const PREVIEW_FARM: Farm = {
   name: 'Oak Ridge Homestead (Preview)',
   plan: 'free',
   birdLimit: 25,
-  workerLimit: 0,
+  workerLimit: 2,
   inviteCode: 'PREVIEW8',
   lowFeedNotifyEnabled: true,
 };

@@ -1,6 +1,8 @@
 import { ArrowRight, Check, Mic, ShieldCheck, Users } from 'lucide-react';
 import { PLAN_SPECS, type PlanTier } from '../types';
 import { PWAInstallButton } from './PWAControls';
+import heroImage from '../assets/images/hero_homestead_coop_1797787265841.jpg';
+import flockImage from '../assets/images/heritage_flock_pasture_1797787263102.jpg';
 
 export function AuthLanding({
   onSignIn,
@@ -39,7 +41,7 @@ export function AuthLanding({
             type="button"
             onClick={onSignIn}
             disabled={signingIn}
-            className="px-4 py-2 min-h-[40px] text-xs sm:text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-4 py-2 min-h-[40px] text-xs sm:text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             {signingIn ? 'Signing in...' : 'Sign in with Google'}
           </button>
@@ -51,21 +53,21 @@ export function AuthLanding({
         <section className="max-w-6xl mx-auto px-6 py-12 lg:py-16">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
             <div className="lg:col-span-6 flex flex-col justify-center space-y-6">
-              <p className="text-sm text-[#166534] font-medium">
+              <p className="text-sm text-[#006045] font-medium">
                 Multi-coop poultry &amp; flock management
               </p>
               <h1 className="text-4xl lg:text-5xl font-bold font-display tracking-tight text-[#0F172A] leading-[1.1] [text-wrap:balance]">
                 Every coop, bird, basket, and feed silo in one ledger
               </h1>
               <p className="text-base text-[#475569] leading-relaxed max-w-xl">
-                Track daily eggs, meat harvests, feed levels with low-stock push alerts, recurring maintenance, and multi-generation chicken pedigrees. Invite family members as coop workers while keeping final verification and delete control with the owner.
+                Track daily eggs, meat harvests, feed levels with browser alerts while the app is open, recurring maintenance, and multi-generation chicken pedigrees. Invite family members as coop workers while keeping final verification and delete control with the owner.
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 <button
                   type="button"
                   onClick={onSignIn}
                   disabled={signingIn}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-medium bg-[#166534] text-white rounded-xl hover:bg-[#14532D] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer active:scale-[0.98]"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[48px] text-sm font-medium bg-[#006045] text-white rounded-xl hover:bg-[#007A55] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer active:scale-[0.98]"
                 >
                   Continue with Google
                   <ArrowRight className="w-4 h-4" />
@@ -75,7 +77,7 @@ export function AuthLanding({
                 </div>
                 <a
                   href="#plans"
-                  className="px-3 py-3 text-sm font-medium text-[#0F172A] hover:text-[#166534] transition-colors whitespace-nowrap"
+                  className="px-3 py-3 text-sm font-medium text-[#0F172A] hover:text-[#006045] transition-colors whitespace-nowrap"
                 >
                   Compare plans
                 </a>
@@ -89,7 +91,7 @@ export function AuthLanding({
 
             <div className="lg:col-span-6 min-h-[280px] rounded-xl overflow-hidden bg-[#E2E8F0]">
               <img
-                src="/src/assets/images/hero_homestead_coop_1797787265841.jpg"
+                src={heroImage}
                 alt="Timber chicken coop on green pasture at sunrise"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
@@ -129,7 +131,7 @@ export function AuthLanding({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
             <div className="lg:col-span-5 min-h-[260px] rounded-xl overflow-hidden bg-[#E2E8F0]">
               <img
-                src="/src/assets/images/heritage_flock_pasture_1797787263102.jpg"
+                src={flockImage}
                 alt="Heritage hens foraging beside mobile wooden coop"
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
@@ -141,21 +143,21 @@ export function AuthLanding({
               </h2>
               <div className="space-y-4">
                 <div className="flex items-start gap-3">
-                  <ShieldCheck className="w-5 h-5 text-[#166534] shrink-0 mt-0.5" />
+                  <ShieldCheck className="w-5 h-5 text-[#006045] shrink-0 mt-0.5" />
                   <p className="text-sm text-[#475569]">
                     <span className="font-semibold text-[#0F172A]">Owner-locked verification:</span> Family members signed in with Google can submit eggs, feed refills, harvests, and completed tasks as pending entries—only the farm owner can verify them permanent or delete records.
                   </p>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Mic className="w-5 h-5 text-[#166534] shrink-0 mt-0.5" />
+                  <Mic className="w-5 h-5 text-[#006045] shrink-0 mt-0.5" />
                   <p className="text-sm text-[#475569]">
                     <span className="font-semibold text-[#0F172A]">Hands-free barn mode:</span> Say &ldquo;Log 12 eggs from Layer Tractor&rdquo; or &ldquo;Refill 50 pounds feed&rdquo; while carrying buckets.
                   </p>
                 </div>
                 <div className="flex items-start gap-3">
-                  <Users className="w-5 h-5 text-[#166534] shrink-0 mt-0.5" />
+                  <Users className="w-5 h-5 text-[#006045] shrink-0 mt-0.5" />
                   <p className="text-sm text-[#475569]">
-                    <span className="font-semibold text-[#0F172A]">Portable data exports:</span> Download CSV spreadsheets for every log or a complete JSON homestead backup anytime.
+                    <span className="font-semibold text-[#0F172A]">Portable data exports:</span> Download CSV spreadsheets or a JSON export of synced farm records.
                   </p>
                 </div>
               </div>
@@ -169,7 +171,7 @@ export function AuthLanding({
             <div className="space-y-2 max-w-2xl">
               <h2 className="text-2xl lg:text-3xl font-bold font-display text-[#0F172A]">Simple farm plans</h2>
               <p className="text-sm text-[#475569]">
-                Start free with ad support, or upgrade to remove ads and expand your flock and worker seats.
+                Start free. Paid subscriptions will be available when billing is ready.
               </p>
             </div>
 
@@ -181,7 +183,7 @@ export function AuthLanding({
                   <div
                     key={tierId}
                     className={`rounded-xl p-6 flex flex-col justify-between gap-6 border ${
-                      featured ? 'border-[#166534] bg-[#F7FEF9]' : 'border-[#E2E8F0] bg-white'
+                      featured ? 'border-[#006045] bg-[#F7FEF9]' : 'border-[#E2E8F0] bg-white'
                     }`}
                   >
                     <div className="space-y-4">
@@ -203,7 +205,7 @@ export function AuthLanding({
                       <ul className="space-y-2.5 text-sm text-[#475569]">
                         {spec.features.map((feat) => (
                           <li key={feat} className="flex items-start gap-2">
-                            <Check className="w-4 h-4 text-[#166534] shrink-0 mt-0.5" />
+                            <Check className="w-4 h-4 text-[#006045] shrink-0 mt-0.5" />
                             <span>{feat}</span>
                           </li>
                         ))}
@@ -213,14 +215,14 @@ export function AuthLanding({
                     <button
                       type="button"
                       onClick={onSignIn}
-                      disabled={signingIn}
+                      disabled={signingIn || tierId !== 'free'}
                       className={`w-full py-2.5 px-4 text-sm font-medium rounded-lg transition-colors cursor-pointer ${
                         featured
-                          ? 'bg-[#166534] text-white hover:bg-[#14532D]'
+                          ? 'bg-[#006045] text-white hover:bg-[#007A55]'
                           : 'bg-[#F8FAFC] text-[#0F172A] hover:bg-[#E2E8F0]'
                       }`}
                     >
-                      Get started with Google
+                      {tierId === 'free' ? 'Get started with Google' : 'Paid plan coming soon'}
                     </button>
                   </div>
                 );

@@ -30,7 +30,7 @@ export function SignInPromptModal({
 
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#F0FDF4] text-[#166534] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-[#ECFDF5] text-[#006045] flex items-center justify-center shrink-0">
               <Lock className="w-5 h-5" />
             </div>
             <div>
@@ -64,7 +64,7 @@ export function SignInPromptModal({
             type="button"
             onClick={onSignIn}
             disabled={signingIn}
-            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold bg-[#166534] text-white rounded-xl hover:bg-[#14532D] disabled:opacity-60 active:scale-[0.98] transition-all cursor-pointer"
+            className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold bg-[#006045] text-white rounded-xl hover:bg-[#007A55] disabled:opacity-60 active:scale-[0.98] transition-all cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
             {signingIn ? 'Signing in...' : 'Sign in with Google'}

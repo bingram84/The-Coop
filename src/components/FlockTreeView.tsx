@@ -41,8 +41,8 @@ function TreeNode({
       onClick={() => onClick?.(bird.id)}
       className={`rounded-lg px-3.5 py-2.5 text-left min-w-[144px] border transition-colors cursor-pointer ${
         active
-          ? 'border-[#166534] bg-[#F0FDF4]'
-          : 'border-[#E2E8F0] bg-white hover:border-[#166534]/50'
+          ? 'border-[#006045] bg-[#ECFDF5]'
+          : 'border-[#E2E8F0] bg-white hover:border-[#006045]/50'
       }`}
     >
       <p className="text-[11px] text-[#475569]">
@@ -61,6 +61,7 @@ export function FlockTreeView({
   coops,
   birds,
   role,
+  canExport,
   selectedCoopId,
   onCreateBird,
   onUpdateBird,
@@ -72,6 +73,7 @@ export function FlockTreeView({
   coops: Coop[];
   birds: Bird[];
   role: MemberRole;
+  canExport: boolean;
   selectedCoopId: string;
   onCreateBird: (input: BirdInput) => Promise<void>;
   onUpdateBird: (birdId: string, input: BirdInput) => Promise<void>;
@@ -151,7 +153,7 @@ export function FlockTreeView({
   const openAdd = () => {
     setLimitError('');
     if (atBirdLimit) {
-      setLimitError(`Your ${planSpec.name} plan allows up to ${planSpec.birdLimitLabel}. Upgrade to add more birds.`);
+      setLimitError(`Your ${planSpec.name} plan allows up to ${planSpec.birdLimitLabel}. Paid plans are not available yet.`);
       return;
     }
     setEditingId(null);
@@ -206,7 +208,7 @@ export function FlockTreeView({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 p-1 bg-[#F0FDF4] rounded-lg">
+          <div className="flex items-center gap-1 p-1 bg-[#ECFDF5] rounded-lg">
             <button
               type="button"
               onClick={() => setViewMode('tree')}
@@ -230,7 +232,7 @@ export function FlockTreeView({
           <button
             type="button"
             onClick={() => exportFlockCsv(birds, coopNames)}
-            disabled={birds.length === 0}
+            disabled={!canExport || birds.length === 0}
             className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
@@ -240,7 +242,7 @@ export function FlockTreeView({
             type="button"
             onClick={openAdd}
             disabled={coops.length === 0}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
             Add Bird
@@ -324,11 +326,11 @@ export function FlockTreeView({
 
               {/* Subject Bird */}
               <div className="flex flex-col items-center">
-                <p className="text-[11px] font-medium text-[#166534] mb-2">Selected Bird</p>
-                <div className="max-w-sm w-full border-2 border-[#166534] bg-[#F0FDF4] rounded-xl p-4 space-y-1.5">
+                <p className="text-[11px] font-medium text-[#006045] mb-2">Selected Bird</p>
+                <div className="max-w-sm w-full border-2 border-[#006045] bg-[#ECFDF5] rounded-xl p-4 space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-lg font-bold font-display text-[#0F172A]">{activeFocusBird.name}</p>
-                    <span className="font-mono text-xs text-[#166534]">{activeFocusBird.tagId || 'No Band'}</span>
+                    <span className="font-mono text-xs text-[#006045]">{activeFocusBird.tagId || 'No Band'}</span>
                   </div>
                   <p className="text-xs text-[#475569] capitalize">
                     {activeFocusBird.breed} · {activeFocusBird.sex} · {activeFocusBird.purpose} · {activeFocusBird.status}
@@ -342,13 +344,13 @@ export function FlockTreeView({
                         ? 'text-[#B91C1C] font-medium'
                         : (daysUntilIso(activeFocusBird.slaughterDate) ?? 99) <= 7
                           ? 'text-[#D97706] font-medium'
-                          : 'text-[#166534] font-medium'
+                          : 'text-[#006045] font-medium'
                     }`}>
                       Target slaughter: {activeFocusBird.slaughterDate} ({formatSlaughterCountdown(activeFocusBird.slaughterDate)})
                     </p>
                   )}
                   {activeFocusBird.notes && (
-                    <p className="text-xs text-[#0F172A] pt-1 border-t border-[#166534]/15">{activeFocusBird.notes}</p>
+                    <p className="text-xs text-[#0F172A] pt-1 border-t border-[#006045]/15">{activeFocusBird.notes}</p>
                   )}
                 </div>
               </div>
@@ -410,7 +412,7 @@ export function FlockTreeView({
                             setFocusId(b.id);
                             setViewMode('tree');
                           }}
-                          className="font-semibold text-[#166534] hover:underline cursor-pointer text-left"
+                          className="font-semibold text-[#006045] hover:underline cursor-pointer text-left"
                         >
                           {b.name}
                         </button>
@@ -425,7 +427,7 @@ export function FlockTreeView({
                       </td>
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums text-xs">{b.weightLbs} lb</td>
                       <td className="py-2.5 px-4 text-xs capitalize">
-                        <span className={b.verificationStatus === 'pending' ? 'text-[#D97706] font-medium' : 'text-[#15803D]'}>
+                        <span className={b.verificationStatus === 'pending' ? 'text-[#D97706] font-medium' : 'text-[#007A55]'}>
                           {b.status}{b.verificationStatus === 'pending' ? ' (Pending)' : ''}
                         </span>
                         {b.slaughterDate && (
@@ -446,7 +448,7 @@ export function FlockTreeView({
                             <button
                               type="button"
                               onClick={() => onVerifyBird(b.id)}
-                              className="p-1 text-[#166534] hover:bg-[#F0FDF4] rounded cursor-pointer"
+                              className="p-1 text-[#006045] hover:bg-[#ECFDF5] rounded cursor-pointer"
                               aria-label="Verify bird"
                             >
                               <Check className="w-3.5 h-3.5" />
@@ -683,7 +685,7 @@ export function FlockTreeView({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-60 cursor-pointer"
+                  className="px-4 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-60 cursor-pointer"
                 >
                   {saving ? 'Saving...' : editingId ? 'Save Bird' : role === 'worker' ? 'Submit for Approval' : 'Add Bird'}
                 </button>

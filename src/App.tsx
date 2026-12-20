@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { collection, doc, getDoc, limit, onSnapshot, query } from 'firebase/firestore';
+import { useCallback, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, GoogleAuthProvider, type User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
+import { collection, doc, onSnapshot, type SnapshotMetadata } from 'firebase/firestore';
 import {
   Beef,
   CalendarCheck,
@@ -17,7 +19,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, googleProvider } from './firebase';
 import {
   feedPct,
   isLowFeed,
@@ -33,7 +35,6 @@ import {
   type MeatLog,
   type MemberRole,
   type NavSection,
-  type PlanTier,
   type UserProfile,
 } from './types';
 import {
@@ -64,12 +65,9 @@ import {
   verifyFeedLog,
   verifyRecord,
 } from './lib/farmService';
-import {
-  MAX_INTERSTITIALS_PER_DAY,
-  canShowInterstitial,
-  readAdPacing,
-  recordInterstitialShown,
-} from './lib/adPacing';
+import { FEED_QUEUE_CHANGED, listFeedOperations, removeFeedOperation, type FeedOperation } from './lib/feedQueue';
+import { applyFeedOperation } from './lib/feedOperations';
+import { watchAvailableFarms, type AvailableFarm } from './lib/farmAccess';
 import { parseVoiceCommand, speakFeedback } from './lib/voiceParser';
 import {
   getNotificationStatus,
@@ -77,7 +75,7 @@ import {
   sendLowFeedNotification,
   type NotificationStatus,
 } from './lib/notifications';
-import { InterstitialAdModal, TopBannerAd } from './components/AdComponents';
+import { TopBannerAd } from './components/AdComponents';
 import { VoiceCommandDrawer } from './components/VoiceControlBar';
 import { DashboardView } from './components/DashboardView';
 import { CoopsView } from './components/CoopsView';
@@ -124,7 +122,7 @@ export default function App() {
 
   const [activeFarmId, setActiveFarmId] = useState<string>('');
   const [farm, setFarm] = useState<Farm | null>(null);
-  const [availableFarms, setAvailableFarms] = useState<Array<{ id: string; name: string; role: MemberRole }>>([]);
+  const [availableFarms, setAvailableFarms] = useState<AvailableFarm[]>([]);
   const [coops, setCoops] = useState<Coop[]>([]);
   const [birds, setBirds] = useState<Bird[]>([]);
   const [eggLogs, setEggLogs] = useState<EggLog[]>([]);
@@ -133,6 +131,11 @@ export default function App() {
   const [tasks, setTasks] = useState<MaintenanceTask[]>([]);
   const [members, setMembers] = useState<FarmMember[]>([]);
   const [joinRequests, setJoinRequests] = useState<JoinRequest[]>([]);
+  const [syncedCollections, setSyncedCollections] = useState<Record<string, boolean>>({});
+  const [dataError, setDataError] = useState('');
+  const [pendingFeedCount, setPendingFeedCount] = useState<number | null>(null);
+  const [pendingFeedOperations, setPendingFeedOperations] = useState<FeedOperation[]>([]);
+  const [feedQueueError, setFeedQueueError] = useState('');
 
   const [section, setSection] = useState<NavSection>('dashboard');
   const [selectedCoopId, setSelectedCoopId] = useState<string>('all');
@@ -146,21 +149,16 @@ export default function App() {
   const [signInModalOpen, setSignInModalOpen] = useState(false);
   const [signInActionLabel, setSignInActionLabel] = useState('save changes');
 
-  // Ad interstitial state
-  const [adModalOpen, setAdModalOpen] = useState(false);
-  const [adCountToday, setAdCountToday] = useState(() => readAdPacing().countToday);
-  const openAdCheckedRef = useRef(false);
-
   const isGuest = !user;
 
   const requireAuth = useCallback(
     (actionLabel: string): boolean => {
-      if (user && farm) return true;
+      if (user && farm && farm.id === activeFarmId) return true;
       setSignInActionLabel(actionLabel);
       setSignInModalOpen(true);
       return false;
     },
-    [user, farm]
+    [user, farm, activeFarmId]
   );
 
   const showToast = useCallback((msg: string) => {
@@ -187,7 +185,6 @@ export default function App() {
         setMembers([]);
         setJoinRequests([]);
         setAuthReady(true);
-        openAdCheckedRef.current = false;
         return;
       }
 
@@ -197,26 +194,10 @@ export default function App() {
         const targetFarmId = userProf.activeFarmId || userProf.defaultFarmId;
         setActiveFarmId(targetFarmId);
 
-        // Fetch readable farm names for switcher
-        const farmList: Array<{ id: string; name: string; role: MemberRole }> = [];
-        for (const fid of userProf.joinedFarmIds.slice(0, 10)) {
-          try {
-            const fSnap = await getDoc(doc(db, 'farms', fid));
-            if (fSnap.exists()) {
-              const fData = fSnap.data() as { name: string; ownerId: string };
-              farmList.push({
-                id: fid,
-                name: fData.name,
-                role: fData.ownerId === nextUser.uid ? 'owner' : 'worker',
-              });
-            }
-          } catch {
-            // Skip revoked or inaccessible farms quietly
-          }
-        }
-        setAvailableFarms(farmList);
       } catch (err) {
-        setAuthError(err instanceof Error ? err.message : 'Unable to load workspace.');
+        const message = err instanceof Error ? err.message : 'Unable to load workspace.';
+        setAuthError(message);
+        setDataError(message);
       } finally {
         setAuthReady(true);
       }
@@ -237,29 +218,129 @@ export default function App() {
   const role: MemberRole = isGuest ? 'owner' : farm && user && farm.ownerId === user.uid ? 'owner' : 'worker';
   const uid = user?.uid || '';
   const userName = user?.displayName || user?.email?.split('@')[0] || 'Guest';
+  const canExport = isGuest || (
+    farm?.id === activeFarmId &&
+    !dataError &&
+    pendingFeedCount === 0 &&
+    !feedQueueError &&
+    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance']
+      .every((name) => syncedCollections[`${activeFarmId}:${name}`])
+  );
+  const farmDataLoaded = isGuest || (
+    farm?.id === activeFarmId &&
+    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance']
+      .every((name) => `${activeFarmId}:${name}` in syncedCollections)
+  );
+
+  useEffect(() => {
+    if (!uid) {
+      setPendingFeedCount(null);
+      setPendingFeedOperations([]);
+      setFeedQueueError('');
+      return;
+    }
+
+    let cancelled = false;
+    let processing = false;
+    const processQueue = async () => {
+      if (processing) return;
+      processing = true;
+      try {
+        const operations = await listFeedOperations(uid);
+        if (!cancelled) {
+          setPendingFeedCount(operations.length);
+          setPendingFeedOperations(operations);
+        }
+        if (!navigator.onLine) return;
+        for (const operation of operations) {
+          if (cancelled || auth.currentUser?.uid !== uid) return;
+          await applyFeedOperation(db, operation);
+          await removeFeedOperation(operation.id);
+        }
+        const remaining = await listFeedOperations(uid);
+        if (!cancelled) {
+          setPendingFeedCount(remaining.length);
+          setPendingFeedOperations(remaining);
+          setFeedQueueError('');
+        }
+      } catch (error) {
+        console.error('Unable to sync queued feed changes:', error);
+        if (!cancelled) {
+          setFeedQueueError(error instanceof Error ? error.message : 'Unable to sync queued feed changes.');
+        }
+      } finally {
+        processing = false;
+      }
+    };
+
+    const trigger = () => {
+      setPendingFeedCount(null);
+      void processQueue();
+    };
+    window.addEventListener(FEED_QUEUE_CHANGED, trigger);
+    window.addEventListener('online', trigger);
+    const timer = window.setInterval(trigger, 30000);
+    trigger();
+    return () => {
+      cancelled = true;
+      window.removeEventListener(FEED_QUEUE_CHANGED, trigger);
+      window.removeEventListener('online', trigger);
+      window.clearInterval(timer);
+    };
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid || !profile) {
+      setAvailableFarms([]);
+      return;
+    }
+
+    setAvailableFarms([]);
+    return watchAvailableFarms(db, uid, profile, setAvailableFarms, (error) => {
+      console.error('Unable to load farm access:', error);
+      setDataError('Unable to load farm access. Please reconnect or sign in again.');
+    });
+  }, [uid, profile?.defaultFarmId, profile?.joinedFarmIds]);
 
   // Live farm & subcollection listeners (gated on authReady + uid + activeFarmId)
   useEffect(() => {
     if (!authReady || !uid || !activeFarmId) return;
 
     const unsubs: Array<() => void> = [];
+    setSyncedCollections({});
+    setDataError('');
+    const setSynced = (name: string, metadata: SnapshotMetadata) => {
+      setSyncedCollections((prev) => ({
+        ...prev,
+        [`${activeFarmId}:${name}`]: !metadata.fromCache && !metadata.hasPendingWrites,
+      }));
+    };
+    const onListError = (name: string, error: Error) => {
+      console.error(`Unable to load ${name}:`, error);
+      setDataError(`Unable to load ${name}. Reconnect or sign in again before exporting.`);
+    };
 
     unsubs.push(
       onSnapshot(
         doc(db, 'farms', activeFarmId),
+        { includeMetadataChanges: true },
         (snap) => {
+          setSynced('farm', snap.metadata);
           if (snap.exists()) {
             setFarm({ id: snap.id, ...(snap.data() as Omit<Farm, 'id'>) });
           } else if (profile?.defaultFarmId && profile.defaultFarmId !== activeFarmId) {
             setActiveFarmId(profile.defaultFarmId);
           }
         },
-        () => {
+        (error) => {
           // If revoked worker loses access, revert to personal farm
-          if (profile?.defaultFarmId && profile.defaultFarmId !== activeFarmId) {
+          if (error.code === 'permission-denied' && profile?.defaultFarmId && profile.defaultFarmId !== activeFarmId) {
             setActiveFarmId(profile.defaultFarmId);
             void switchActiveFarm(uid, profile.defaultFarmId);
             showToast('Access to that farm ended. Switched to your personal homestead.');
+          } else {
+            console.error('Unable to load farm:', error);
+            setDataError('Unable to load this farm. Please reconnect or sign in again.');
           }
         }
       )
@@ -267,49 +348,55 @@ export default function App() {
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'coops'), limit(50)),
-        (snap) => setCoops(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coop, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/coops`)
+        collection(db, 'farms', activeFarmId, 'coops'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('coops', snap.metadata); setCoops(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Coop, 'id'>) }))); },
+        (err) => onListError('coops', err)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'birds'), limit(250)),
-        (snap) => setBirds(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Bird, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/birds`)
+        collection(db, 'farms', activeFarmId, 'birds'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('birds', snap.metadata); setBirds(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Bird, 'id'>) }))); },
+        (err) => onListError('birds', err)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'eggLogs'), limit(150)),
-        (snap) => setEggLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EggLog, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/eggLogs`)
+        collection(db, 'farms', activeFarmId, 'eggLogs'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('eggLogs', snap.metadata); setEggLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EggLog, 'id'>) }))); },
+        (err) => onListError('egg logs', err)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'feedLogs'), limit(150)),
-        (snap) => setFeedLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FeedLog, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/feedLogs`)
+        collection(db, 'farms', activeFarmId, 'feedLogs'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('feedLogs', snap.metadata); setFeedLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FeedLog, 'id'>) }))); },
+        (err) => onListError('feed logs', err)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'meatLogs'), limit(150)),
-        (snap) => setMeatLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MeatLog, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/meatLogs`)
+        collection(db, 'farms', activeFarmId, 'meatLogs'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('meatLogs', snap.metadata); setMeatLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MeatLog, 'id'>) }))); },
+        (err) => onListError('meat logs', err)
       )
     );
 
     unsubs.push(
       onSnapshot(
-        query(collection(db, 'farms', activeFarmId, 'maintenance'), limit(100)),
-        (snap) => setTasks(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MaintenanceTask, 'id'>) }))),
-        (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/maintenance`)
+        collection(db, 'farms', activeFarmId, 'maintenance'),
+        { includeMetadataChanges: true },
+        (snap) => { setSynced('maintenance', snap.metadata); setTasks(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MaintenanceTask, 'id'>) }))); },
+        (err) => onListError('maintenance tasks', err)
       )
     );
 
@@ -325,15 +412,15 @@ export default function App() {
     }
 
     const u1 = onSnapshot(
-      query(collection(db, 'farms', activeFarmId, 'members'), limit(50)),
+      collection(db, 'farms', activeFarmId, 'members'),
       (snap) => setMembers(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FarmMember, 'id'>) }))),
-      (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/members`)
+      (err) => { console.error('Unable to load workers:', err); setDataError('Unable to load workers. Please reconnect or sign in again.'); }
     );
 
     const u2 = onSnapshot(
-      query(collection(db, 'farms', activeFarmId, 'joinRequests'), limit(50)),
+      collection(db, 'farms', activeFarmId, 'joinRequests'),
       (snap) => setJoinRequests(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<JoinRequest, 'id'>) }))),
-      (err) => handleFirestoreError(err, OperationType.LIST, `farms/${activeFarmId}/joinRequests`)
+      (err) => { console.error('Unable to load join requests:', err); setDataError('Unable to load join requests. Please reconnect or sign in again.'); }
     );
 
     return () => {
@@ -342,19 +429,7 @@ export default function App() {
     };
   }, [authReady, uid, activeFarmId, farm]);
 
-  // Free-tier interstitial on app open (runs in both guest preview & signed-in Starter tier!)
-  useEffect(() => {
-    if (!authReady || openAdCheckedRef.current) return;
-    if (!isGuest && !farm) return;
-    openAdCheckedRef.current = true;
-    if (activeFarm.plan === 'free' && canShowInterstitial()) {
-      const state = recordInterstitialShown();
-      setAdCountToday(state.countToday);
-      setAdModalOpen(true);
-    }
-  }, [authReady, isGuest, farm, activeFarm.plan]);
-
-  // Low-feed push notification watcher
+  // Low-feed notifications while the app is open
   useEffect(() => {
     if (isGuest || !farm || !farm.lowFeedNotifyEnabled || notifStatus !== 'granted') return;
     for (const c of coops) {
@@ -366,22 +441,24 @@ export default function App() {
 
   const navigate = useCallback(
     (next: NavSection) => {
-      if (next !== section && activeFarm.plan === 'free' && canShowInterstitial()) {
-        const state = recordInterstitialShown();
-        setAdCountToday(state.countToday);
-        setAdModalOpen(true);
-      }
       setSection(next);
       setMobileMenuOpen(false);
     },
-    [section, activeFarm.plan]
+    []
   );
 
   const handleSignIn = async () => {
     setSigningIn(true);
     setAuthError('');
     try {
-      await signInWithPopup(auth, googleProvider);
+      if (Capacitor.isNativePlatform()) {
+        const result = await FirebaseAuthentication.signInWithGoogle();
+        const idToken = result.credential?.idToken;
+        if (!idToken) throw new Error('Google sign-in did not return an ID token.');
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+      } else {
+        await signInWithPopup(auth, googleProvider);
+      }
       setSignInModalOpen(false);
       showToast('Signed in — your changes now save to the cloud.');
     } catch (err) {
@@ -399,7 +476,7 @@ export default function App() {
     const res = await requestPushPermission();
     setNotifStatus(res);
     if (res === 'granted') {
-      showToast('Low-feed push notifications enabled.');
+      showToast('Low-feed browser notifications enabled while the app is open.');
       for (const c of coops) {
         if (isLowFeed(c)) {
           sendLowFeedNotification(c.id, c.name, feedPct(c), c.feedStockLbs);
@@ -419,8 +496,14 @@ export default function App() {
     if (type === 'feedLogs') {
       const log = feedLogs.find((l) => l.id === id);
       if (log) {
-        await verifyFeedLog(farm.id, uid, id, coops.find((c) => c.id === log.coopId), log.type, log.amountLbs);
+        try {
+          await verifyFeedLog(farm.id, uid, id);
+          showToast('Verification saved on this device and waiting to sync.');
+        } catch (error) {
+          setFeedQueueError(error instanceof Error ? error.message : 'Unable to save verification on this device.');
+        }
       }
+      return;
     } else {
       await verifyRecord(farm.id, uid, type, id);
     }
@@ -433,6 +516,11 @@ export default function App() {
   ) => {
     if (!requireAuth('delete records')) return;
     if (!farm || role !== 'owner') return;
+    if (
+      type === 'feedLogs' &&
+      feedLogs.find((log) => log.id === id)?.verificationStatus === 'verified' &&
+      !window.confirm('Deleting this feed entry will not change the current stock balance. Continue?')
+    ) return;
     await deleteRecord(farm.id, type, id);
     showToast('Record deleted.');
   };
@@ -481,15 +569,19 @@ export default function App() {
 
     if (action.type === 'log_feed' && fallbackCoop) {
       const target = coops.find((c) => c.id === action.coopId) || fallbackCoop;
-      await createFeedLog(farm.id, uid, userName, role, target, {
-        type: action.feedType,
-        amountLbs: action.amountLbs,
-        feedBrand: '',
-        costUsd: 0,
-        date: todayIso(),
-        notes: 'Logged via voice command',
-      });
-      showToast(action.reply);
+      try {
+        await createFeedLog(farm.id, uid, userName, role, target, {
+          type: action.feedType,
+          amountLbs: action.amountLbs,
+          feedBrand: '',
+          costUsd: 0,
+          date: todayIso(),
+          notes: 'Logged via voice command',
+        });
+        showToast('Feed entry saved on this device and waiting to sync.');
+      } catch (error) {
+        setFeedQueueError(error instanceof Error ? error.message : 'Unable to save the feed entry on this device.');
+      }
       return;
     }
 
@@ -533,9 +625,44 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
-      {/* Free-tier Top Banner Ad (active in preview & free Starter tier!) */}
-      <TopBannerAd plan={activeFarm.plan} onUpgradeClick={() => navigate('team')} />
+      <TopBannerAd plan={activeFarm.plan} />
       <OfflineIndicator />
+      {dataError && (
+        <div role="alert" className="bg-[#FEF2F2] px-4 py-2 text-sm text-[#B91C1C]">
+          {dataError}
+        </div>
+      )}
+      {!isGuest && farmDataLoaded && !canExport && (
+        <div role="status" className="bg-[#FFFBEB] px-4 py-1 text-xs text-[#92400E]">
+          Exports are unavailable until farm records and queued feed changes have synced.
+        </div>
+      )}
+      {!isGuest && (feedQueueError || (pendingFeedCount !== null && pendingFeedCount > 0)) && (
+        <div role={feedQueueError ? 'alert' : 'status'} className="bg-[#FFFBEB] px-4 py-2 text-sm text-[#92400E]">
+          {feedQueueError
+            ? `Feed changes could not sync: ${feedQueueError} Changes already saved on this device will be retried while the app is open.`
+            : `${pendingFeedCount} feed change${pendingFeedCount === 1 ? '' : 's'} saved on this device, waiting to sync. Keep the app open or reopen it when online.`}
+          {feedQueueError && pendingFeedOperations.map((operation) => (
+            <div key={operation.id} className="mt-1 flex flex-wrap items-center gap-2">
+              <span>
+                {operation.kind === 'create'
+                  ? `${operation.input.type} ${operation.input.amountLbs} lb`
+                  : 'Feed verification'} · {operation.farmId}
+              </span>
+              <button type="button" className="underline" onClick={async () => {
+                if (!window.confirm('Remove this queued change from this device? It may already have synced; removing it will not undo a change that reached the server.')) return;
+                try {
+                  await removeFeedOperation(operation.id);
+                } catch (error) {
+                  setFeedQueueError(error instanceof Error ? error.message : 'Unable to remove the local change.');
+                }
+              }}>
+                Remove local copy
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="flex-1 flex min-h-0">
         {/* Desktop Sidebar */}
@@ -579,7 +706,7 @@ export default function App() {
                   onClick={() => navigate(item.id)}
                   className={`w-full flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#F0FDF4] text-[#166534]'
+                      ? 'bg-[#ECFDF5] text-[#006045]'
                       : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
                   }`}
                 >
@@ -599,7 +726,7 @@ export default function App() {
                   setSignInActionLabel('save your homestead data');
                   setSignInModalOpen(true);
                 }}
-                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold bg-[#166534] text-white rounded-lg hover:bg-[#14532D] cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold bg-[#006045] text-white rounded-lg hover:bg-[#007A55] cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 Sign in with Google
@@ -679,11 +806,11 @@ export default function App() {
                       key={item.id}
                       type="button"
                       onClick={() => navigate(item.id)}
-                      className={`w-full min-h-[56px] px-4 py-3 flex items-center gap-3.5 text-left active:bg-[#F0FDF4] transition-colors cursor-pointer ${
-                        active ? 'bg-[#F0FDF4] text-[#166534]' : 'bg-white text-[#0F172A]'
+                      className={`w-full min-h-[56px] px-4 py-3 flex items-center gap-3.5 text-left active:bg-[#ECFDF5] transition-colors cursor-pointer ${
+                        active ? 'bg-[#ECFDF5] text-[#006045]' : 'bg-white text-[#0F172A]'
                       }`}
                     >
-                      <Icon className="w-5 h-5 shrink-0 text-[#166534]" />
+                      <Icon className="w-5 h-5 shrink-0 text-[#006045]" />
                       <div className="min-w-0">
                         <p className="text-sm font-semibold">{item.label}</p>
                         <p className="text-xs text-[#475569] truncate">{item.desc}</p>
@@ -701,7 +828,7 @@ export default function App() {
                     setMobileMenuOpen(false);
                     setVoiceOpen(true);
                   }}
-                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#F0FDF4] text-[#166534] text-sm font-medium cursor-pointer"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#ECFDF5] text-[#006045] text-sm font-medium cursor-pointer"
                 >
                   <Mic className="w-4 h-4" />
                   Hands-Free Voice Mode
@@ -714,7 +841,7 @@ export default function App() {
                       setSignInActionLabel('save changes');
                       setSignInModalOpen(true);
                     }}
-                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#166534] text-white text-sm font-semibold cursor-pointer"
+                    className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#006045] text-white text-sm font-semibold cursor-pointer"
                   >
                     <LogIn className="w-4 h-4" />
                     Sign in with Google
@@ -738,7 +865,7 @@ export default function App() {
         <div className="flex-1 flex flex-col min-w-0">
           <header className="sticky top-0 z-30 h-12 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-3.5 lg:px-8 flex items-center justify-between gap-3 shrink-0 pt-safe">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="lg:hidden text-xs font-bold font-display text-[#166534] shrink-0">The Coop</span>
+              <span className="lg:hidden text-xs font-bold font-display text-[#006045] shrink-0">The Coop</span>
               <span className="lg:hidden text-[#CBD5E1] shrink-0">/</span>
               <h1 className="text-sm sm:text-base lg:text-lg font-bold font-display text-[#0F172A] truncate">
                 {activeNav.label}
@@ -767,7 +894,7 @@ export default function App() {
                 onClick={() => setVoiceOpen((o) => !o)}
                 aria-label="Voice commands"
                 className={`inline-flex items-center justify-center gap-1.5 min-w-[36px] min-h-[36px] px-2.5 sm:px-3 text-xs font-medium rounded-lg transition-colors cursor-pointer whitespace-nowrap ${
-                  voiceOpen ? 'bg-[#166534] text-white' : 'bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7]'
+                  voiceOpen ? 'bg-[#006045] text-white' : 'bg-[#ECFDF5] text-[#006045] hover:bg-[#DCFCE7]'
                 }`}
               >
                 <Mic className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
@@ -780,7 +907,7 @@ export default function App() {
                     setSignInActionLabel('save changes');
                     setSignInModalOpen(true);
                   }}
-                  className="inline-flex items-center justify-center gap-1 min-h-[36px] px-3 text-xs font-semibold bg-[#166534] text-white rounded-lg hover:bg-[#14532D] cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center justify-center gap-1 min-h-[36px] px-3 text-xs font-semibold bg-[#006045] text-white rounded-lg hover:bg-[#007A55] cursor-pointer whitespace-nowrap"
                 >
                   Sign in
                 </button>
@@ -808,6 +935,10 @@ export default function App() {
           )}
 
           <main className="flex-1 px-3.5 py-4 pb-24 lg:p-8 lg:pb-8 max-w-7xl w-full mx-auto">
+            {!farmDataLoaded ? (
+              <p role="status" className="text-sm text-[#475569]">Loading farm records...</p>
+            ) : (
+            <>
             {section === 'dashboard' && (
               <DashboardView
                 farm={activeFarm}
@@ -865,10 +996,10 @@ export default function App() {
                   await createCoop(farm.id, uid, input);
                   showToast(`Added coop "${input.name}".`);
                 }}
-                onUpdate={async (coopId, input) => {
+                onUpdate={async (coopId, input, originalFeedStockLbs) => {
                   if (!requireAuth('edit coop settings')) return;
                   if (!farm) return;
-                  await updateCoop(farm.id, coopId, input);
+                  await updateCoop(farm.id, coopId, input, originalFeedStockLbs);
                   showToast(`Updated "${input.name}".`);
                 }}
                 onDelete={async (coopId) => {
@@ -890,6 +1021,7 @@ export default function App() {
                 coops={displayCoops}
                 logs={displayEggLogs}
                 role={role}
+                canExport={canExport}
                 selectedCoopId={selectedCoopId}
                 onLogEggs={async (input) => {
                   if (!requireAuth('log eggs')) return;
@@ -907,6 +1039,7 @@ export default function App() {
                 coops={displayCoops}
                 logs={displayFeedLogs}
                 role={role}
+                canExport={canExport}
                 selectedCoopId={selectedCoopId}
                 notifStatus={notifStatus}
                 onEnablePush={() => void handleEnablePush()}
@@ -914,11 +1047,7 @@ export default function App() {
                   if (!requireAuth('log feed changes')) return;
                   if (!farm) return;
                   await createFeedLog(farm.id, uid, userName, role, coop, input);
-                  showToast(
-                    role === 'owner'
-                      ? `Logged ${input.amountLbs} lb ${input.type} for ${coop.name}.`
-                      : `Submitted ${input.amountLbs} lb ${input.type} for owner approval.`
-                  );
+                  showToast('Feed entry saved on this device and waiting to sync.');
                 }}
                 onVerifyFeed={(log) => void handleVerifyItem('feedLogs', log.id)}
                 onDelete={(id) => void handleDeleteItem('feedLogs', id)}
@@ -931,6 +1060,7 @@ export default function App() {
                 birds={displayBirds}
                 logs={displayMeatLogs}
                 role={role}
+                canExport={canExport}
                 selectedCoopId={selectedCoopId}
                 onLogMeat={async (input) => {
                   if (!requireAuth('log meat production')) return;
@@ -955,6 +1085,7 @@ export default function App() {
                 coops={displayCoops}
                 birds={displayBirds}
                 role={role}
+                canExport={canExport}
                 selectedCoopId={selectedCoopId}
                 onCreateBird={async (input) => {
                   if (!requireAuth('add a bird to your flock')) return;
@@ -979,6 +1110,7 @@ export default function App() {
                 coops={displayCoops}
                 tasks={displayTasks}
                 role={role}
+                canExport={canExport}
                 selectedCoopId={selectedCoopId}
                 onCreateTask={async (input) => {
                   if (!requireAuth('create a maintenance schedule')) return;
@@ -1009,6 +1141,7 @@ export default function App() {
                 feedLogs={displayFeedLogs}
                 meatLogs={displayMeatLogs}
                 tasks={displayTasks}
+                canExport={canExport}
                 onRenameFarm={async (name) => {
                   if (!requireAuth('rename your farm')) return;
                   if (!farm) return;
@@ -1025,17 +1158,13 @@ export default function App() {
                   if (!requireAuth('join a family farm')) {
                     throw new Error('Sign in with Google to join a farm.');
                   }
-                  if (!user) throw new Error('Sign in required.');
-                  const res = await submitJoinRequestByCode(user, code);
-                  if (profile) {
-                    const nextIds = await addJoinedFarmToProfile(uid, profile.joinedFarmIds, res.farmId);
-                    setProfile({ ...profile, joinedFarmIds: nextIds });
-                    setAvailableFarms((prev) =>
-                      prev.some((f) => f.id === res.farmId)
-                        ? prev
-                        : [...prev, { id: res.farmId, name: res.farmName, role: 'worker' }]
-                    );
+                  if (!user || !profile) throw new Error('Your profile is still loading. Please try again.');
+                  if (profile.joinedFarmIds.length >= 10) {
+                    throw new Error('You can keep track of up to 10 farms.');
                   }
+                  const res = await submitJoinRequestByCode(user, code);
+                  const nextIds = await addJoinedFarmToProfile(uid, profile.joinedFarmIds, res.farmId);
+                  setProfile({ ...profile, joinedFarmIds: nextIds });
                   return `Request sent to "${res.farmName}". Once the owner approves you, switch to their farm in the sidebar.`;
                 }}
                 onApproveRequest={async (req) => {
@@ -1062,7 +1191,7 @@ export default function App() {
                   await removeMember(farm.id, memberUid);
                   showToast('Worker removed.');
                 }}
-                onSelectPlan={async (plan: PlanTier) => {
+                onSelectPlan={async (plan) => {
                   if (!requireAuth('change subscription plans')) return;
                   if (!farm) return;
                   await updateFarmPlan(farm.id, plan);
@@ -1071,6 +1200,8 @@ export default function App() {
                 onVerifyItem={(t, id) => void handleVerifyItem(t, id)}
                 onDeleteItem={(t, id) => void handleDeleteItem(t, id)}
               />
+            )}
+            </>
             )}
           </main>
         </div>
@@ -1091,7 +1222,7 @@ export default function App() {
                 type="button"
                 onClick={() => navigate(tab.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] active:scale-[0.95] transition-transform cursor-pointer ${
-                  active ? 'text-[#166534]' : 'text-[#475569]'
+                  active ? 'text-[#006045]' : 'text-[#475569]'
                 }`}
               >
                 <Icon className="w-5 h-5" strokeWidth={active ? 2.4 : 1.9} />
@@ -1105,7 +1236,7 @@ export default function App() {
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             className={`flex flex-col items-center justify-center gap-0.5 min-h-[44px] active:scale-[0.95] transition-transform cursor-pointer ${
-              isMoreSectionActive || mobileMenuOpen ? 'text-[#166534]' : 'text-[#475569]'
+              isMoreSectionActive || mobileMenuOpen ? 'text-[#006045]' : 'text-[#475569]'
             }`}
           >
             <MoreHorizontal className="w-5 h-5" strokeWidth={isMoreSectionActive || mobileMenuOpen ? 2.4 : 1.9} />
@@ -1122,15 +1253,6 @@ export default function App() {
         onClose={() => setVoiceOpen(false)}
         onCommand={(phrase) => void handleVoiceCommand(phrase)}
         lastReply={lastVoiceReply}
-      />
-
-      {/* Interstitial Ad Modal (Preview & Free Tier Only, max 10/day, ~3 min interval) */}
-      <InterstitialAdModal
-        open={adModalOpen && activeFarm.plan === 'free'}
-        countToday={adCountToday}
-        maxPerDay={MAX_INTERSTITIALS_PER_DAY}
-        onClose={() => setAdModalOpen(false)}
-        onUpgrade={() => navigate('team')}
       />
 
       {/* Sign-in Prompt Modal for read-only preview edits */}

@@ -16,6 +16,7 @@ export function EggsView({
   coops,
   logs,
   role,
+  canExport,
   selectedCoopId,
   onLogEggs,
   onVerify,
@@ -24,6 +25,7 @@ export function EggsView({
   coops: Coop[];
   logs: EggLog[];
   role: MemberRole;
+  canExport: boolean;
   selectedCoopId: string;
   onLogEggs: (input: { coopId: string; count: number; crackedCount: number; date: string; notes: string }) => Promise<void>;
   onVerify: (id: string) => void;
@@ -74,7 +76,7 @@ export function EggsView({
         <button
           type="button"
           onClick={() => exportEggLogsCsv(visible, coopNames)}
-          disabled={visible.length === 0}
+          disabled={!canExport || visible.length === 0}
           className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer whitespace-nowrap"
         >
           <Download className="w-3.5 h-3.5" />
@@ -93,7 +95,7 @@ export function EggsView({
                 type="button"
                 disabled={saving || coops.length === 0}
                 onClick={() => void submit(n)}
-                className="min-h-[44px] min-w-[48px] px-3 py-2 text-sm font-mono font-semibold bg-[#F0FDF4] text-[#166534] hover:bg-[#DCFCE7] active:scale-[0.96] rounded-xl disabled:opacity-50 cursor-pointer whitespace-nowrap transition-transform"
+                className="min-h-[44px] min-w-[48px] px-3 py-2 text-sm font-mono font-semibold bg-[#ECFDF5] text-[#006045] hover:bg-[#DCFCE7] active:scale-[0.96] rounded-xl disabled:opacity-50 cursor-pointer whitespace-nowrap transition-transform"
               >
                 +{n}
               </button>
@@ -154,7 +156,7 @@ export function EggsView({
           <button
             type="submit"
             disabled={saving || coops.length === 0}
-            className="w-full py-2 px-4 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="w-full py-2 px-4 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {saving ? 'Saving...' : 'Save Eggs'}
           </button>
@@ -200,7 +202,7 @@ export function EggsView({
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#475569]">{l.crackedCount}</td>
                     <td className="py-2.5 px-4 text-xs text-[#475569]">{l.createdByName}</td>
                     <td className="py-2.5 px-4 text-xs">
-                      <span className={l.verificationStatus === 'verified' ? 'text-[#15803D] font-medium' : 'text-[#D97706] font-medium'}>
+                      <span className={l.verificationStatus === 'verified' ? 'text-[#007A55] font-medium' : 'text-[#D97706] font-medium'}>
                         {l.verificationStatus === 'verified' ? 'Verified' : 'Pending review'}
                       </span>
                     </td>
@@ -211,7 +213,7 @@ export function EggsView({
                             <button
                               type="button"
                               onClick={() => onVerify(l.id)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#166534] text-white rounded cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#006045] text-white rounded cursor-pointer"
                             >
                               <Check className="w-3 h-3" />
                               Verify
@@ -243,6 +245,7 @@ export function FeedView({
   coops,
   logs,
   role,
+  canExport,
   selectedCoopId,
   notifStatus,
   onEnablePush,
@@ -253,6 +256,7 @@ export function FeedView({
   coops: Coop[];
   logs: FeedLog[];
   role: MemberRole;
+  canExport: boolean;
   selectedCoopId: string;
   notifStatus: NotificationStatus;
   onEnablePush: () => void;
@@ -269,6 +273,7 @@ export function FeedView({
   const [date, setDate] = useState(todayIso());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const coopNames = useMemo(() => Object.fromEntries(coops.map((c) => [c.id, c.name])), [coops]);
   const visible = (selectedCoopId === 'all' ? logs : logs.filter((l) => l.coopId === selectedCoopId))
@@ -280,9 +285,12 @@ export function FeedView({
     const target = coops.find((c) => c.id === (coopId || defaultCoop));
     if (!target || amountLbs <= 0) return;
     setSaving(true);
+    setSaveError('');
     try {
       await onLogFeed(target, { type, amountLbs, feedBrand, costUsd, date, notes });
       setNotes('');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Unable to save this feed entry on this device.');
     } finally {
       setSaving(false);
     }
@@ -293,7 +301,7 @@ export function FeedView({
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold font-display text-[#0F172A]">Feed Inventory &amp; Alerts</h2>
-          <p className="text-sm text-[#475569]">Track refills and daily burn per coop. Push alerts notify you below threshold.</p>
+          <p className="text-sm text-[#475569]">Track refills and daily burn per coop. Browser alerts work while the app is open.</p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -303,12 +311,12 @@ export function FeedView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] cursor-pointer whitespace-nowrap"
           >
             <Bell className="w-3.5 h-3.5" />
-            {notifStatus === 'granted' ? 'Push Alerts Enabled' : notifStatus === 'denied' ? 'Alerts Blocked in Browser' : 'Enable Push Alerts'}
+            {notifStatus === 'granted' ? 'Browser Alerts Enabled' : notifStatus === 'denied' ? 'Alerts Blocked in Browser' : 'Enable Browser Alerts'}
           </button>
           <button
             type="button"
             onClick={() => exportFeedLogsCsv(visible, coopNames)}
-            disabled={visible.length === 0}
+            disabled={!canExport || visible.length === 0}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
@@ -326,12 +334,12 @@ export function FeedView({
             <div key={c.id} className="bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-2">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-semibold text-[#0F172A] truncate">{c.name}</span>
-                <span className={`font-mono text-xs tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#15803D]'}`}>
+                <span className={`font-mono text-xs tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#007A55]'}`}>
                   {pct}% {low ? '(Low)' : ''}
                 </span>
               </div>
               <div className="h-2 bg-[#E2E8F0] rounded-full overflow-hidden">
-                <div className={`h-full rounded-full ${low ? 'bg-[#D97706]' : 'bg-[#166534]'}`} style={{ width: `${pct}%` }} />
+                <div className={`h-full rounded-full ${low ? 'bg-[#D97706]' : 'bg-[#006045]'}`} style={{ width: `${pct}%` }} />
               </div>
               <p className="text-xs text-[#475569] tabular-nums">
                 {c.feedStockLbs} / {c.feedCapacityLbs} lbs · Alert below {c.lowFeedThresholdPct}%
@@ -343,6 +351,7 @@ export function FeedView({
 
       {/* Entry Form */}
       <form onSubmit={submit} className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
+        {saveError && <p role="alert" className="text-sm text-[#B91C1C]">{saveError}</p>}
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold font-display text-[#0F172A]">Record Feed Change</h3>
           <div className="flex items-center gap-1 p-1 bg-[#F8FAFC] rounded-lg">
@@ -428,7 +437,7 @@ export function FeedView({
           <button
             type="submit"
             disabled={saving || coops.length === 0}
-            className="px-5 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="px-5 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {saving ? 'Saving...' : `Log ${type === 'refill' ? 'Refill' : 'Usage'}`}
           </button>
@@ -463,7 +472,7 @@ export function FeedView({
                   <tr key={l.id} className="hover:bg-[#F8FAFC]">
                     <td className="py-2.5 px-4 font-mono text-xs tabular-nums">{l.date}</td>
                     <td className="py-2.5 px-4">{coopNames[l.coopId] || 'Coop'}</td>
-                    <td className={`py-2.5 px-4 capitalize text-xs font-medium ${l.type === 'refill' ? 'text-[#15803D]' : 'text-[#475569]'}`}>
+                    <td className={`py-2.5 px-4 capitalize text-xs font-medium ${l.type === 'refill' ? 'text-[#007A55]' : 'text-[#475569]'}`}>
                       {l.type}
                     </td>
                     <td className="py-2.5 px-4 text-right font-mono tabular-nums font-medium">
@@ -474,7 +483,7 @@ export function FeedView({
                       {l.costUsd > 0 ? `$${l.costUsd.toFixed(2)}` : '—'}
                     </td>
                     <td className="py-2.5 px-4 text-xs">
-                      <span className={l.verificationStatus === 'verified' ? 'text-[#15803D] font-medium' : 'text-[#D97706] font-medium'}>
+                      <span className={l.verificationStatus === 'verified' ? 'text-[#007A55] font-medium' : 'text-[#D97706] font-medium'}>
                         {l.verificationStatus === 'verified' ? 'Verified' : 'Pending'}
                       </span>
                     </td>
@@ -485,7 +494,7 @@ export function FeedView({
                             <button
                               type="button"
                               onClick={() => onVerifyFeed(l)}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#166534] text-white rounded cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#006045] text-white rounded cursor-pointer"
                             >
                               <Check className="w-3 h-3" />
                               Verify

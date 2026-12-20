@@ -190,7 +190,7 @@ export function exportMaintenanceCsv(tasks: MaintenanceTask[], coopNames: Record
   );
 }
 
-export function exportFullFarmJson(payload: {
+export function exportFarmRecordsJson(payload: {
   farm: Farm;
   coops: Coop[];
   birds: Bird[];
@@ -199,7 +199,7 @@ export function exportFullFarmJson(payload: {
   meatLogs: MeatLog[];
   maintenance: MaintenanceTask[];
 }): void {
-  exportJson(`coop-full-backup-${new Date().toISOString().slice(0, 10)}.json`, {
+  exportJson(`coop-farm-records-${new Date().toISOString().slice(0, 10)}.json`, {
     exportedAt: new Date().toISOString(),
     ...payload,
   });

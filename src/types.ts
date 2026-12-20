@@ -42,15 +42,15 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     priceLabel: '$0 / month',
     birdLimit: 25,
     birdLimitLabel: '25 birds',
-    workerLimit: 0,
-    workerLimitLabel: 'Owner only',
+    workerLimit: 2,
+    workerLimitLabel: '2 workers',
     adsRemoved: false,
     features: [
       'Up to 25 named birds',
-      'Owner account only (0 workers)',
+      'Up to 2 coop workers while billing is unavailable',
       'Multiple coops, eggs, feed & meat logs',
       'Family tree & maintenance schedules',
-      'Banner & interstitial ads (max 10/day, ~3 min)',
+      'Ad-supported when advertising is available',
     ],
   },
   plus: {
@@ -65,11 +65,11 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     workerLimitLabel: '2 workers',
     adsRemoved: true,
     features: [
-      'All banner & interstitial ads removed',
+      'Ad-free experience',
       'Up to 100 named birds',
       'Up to 2 coop worker accounts',
       'Owner approval queue for worker changes',
-      'Full CSV & JSON backups + push alerts',
+      'CSV & JSON record exports + in-app alerts',
     ],
   },
   pro: {
@@ -84,7 +84,7 @@ export const PLAN_SPECS: Record<PlanTier, PlanSpec> = {
     workerLimitLabel: 'Unlimited workers',
     adsRemoved: true,
     features: [
-      'All banner & interstitial ads removed',
+      'Ad-free experience',
       'Unlimited birds & lineage depth',
       'Unlimited coop worker accounts',
       'Multi-coop feed alerts & verification audit',

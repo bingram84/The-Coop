@@ -148,7 +148,7 @@ export function VoiceCommandDrawer({
             className={`flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-medium rounded-xl active:scale-[0.98] transition-all cursor-pointer ${
               listening
                 ? 'bg-[#B91C1C] text-white hover:bg-[#991B1B]'
-                : 'bg-[#166534] text-white hover:bg-[#14532D]'
+                : 'bg-[#006045] text-white hover:bg-[#007A55]'
             }`}
           >
             {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -164,7 +164,7 @@ export function VoiceCommandDrawer({
         )}
 
         {lastReply && (
-          <div className="flex items-start gap-2 p-3 bg-[#F0FDF4] rounded-xl text-xs text-[#166534]">
+          <div className="flex items-start gap-2 p-3 bg-[#ECFDF5] rounded-xl text-xs text-[#006045]">
             <Volume2 className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{lastReply}</span>
           </div>
@@ -187,7 +187,7 @@ export function VoiceCommandDrawer({
             value={textInput}
             onChange={(e) => setTextInput(e.target.value)}
             placeholder="Or type a voice phrase..."
-            className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#166534]/30 focus:border-[#166534]"
+            className="flex-1 min-w-0 min-h-[44px] px-3.5 py-2 text-sm bg-white border border-[#E2E8F0] rounded-xl focus:outline-none focus:ring-2 focus:ring-[#006045]/30 focus:border-[#006045]"
           />
           <button
             type="submit"
@@ -209,7 +209,7 @@ export function VoiceCommandDrawer({
                   setTranscript(s);
                   onCommand(s);
                 }}
-                className="px-3 py-2 text-xs bg-[#F8FAFC] hover:bg-[#F0FDF4] hover:text-[#166534] text-[#475569] rounded-lg transition-colors cursor-pointer"
+                className="px-3 py-2 text-xs bg-[#F8FAFC] hover:bg-[#ECFDF5] hover:text-[#006045] text-[#475569] rounded-lg transition-colors cursor-pointer"
               >
                 {s}
               </button>

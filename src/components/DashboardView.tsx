@@ -76,13 +76,14 @@ export function DashboardView({
   const coopNames = useMemo(() => Object.fromEntries(coops.map((c) => [c.id, c.name])), [coops]);
 
   const filteredCoops = selectedCoopId === 'all' ? coops : coops.filter((c) => c.id === selectedCoopId);
-  const filteredBirds = selectedCoopId === 'all' ? birds : birds.filter((b) => b.coopId === selectedCoopId);
-  const filteredEggs = selectedCoopId === 'all' ? eggLogs : eggLogs.filter((l) => l.coopId === selectedCoopId);
-  const filteredMeat = selectedCoopId === 'all' ? meatLogs : meatLogs.filter((l) => l.coopId === selectedCoopId);
+  const verifiedBirds = birds.filter((b) => b.verificationStatus === 'verified');
+  const filteredBirds = selectedCoopId === 'all' ? verifiedBirds : verifiedBirds.filter((b) => b.coopId === selectedCoopId);
+  const filteredEggs = eggLogs.filter((l) => l.verificationStatus === 'verified' && (selectedCoopId === 'all' || l.coopId === selectedCoopId));
+  const filteredMeat = meatLogs.filter((l) => l.verificationStatus === 'verified' && (selectedCoopId === 'all' || l.coopId === selectedCoopId));
   const filteredTasks = selectedCoopId === 'all' ? tasks : tasks.filter((t) => t.coopId === selectedCoopId);
 
   const activeBirds = filteredBirds.filter((b) => b.status === 'active' || b.status === 'broody' || b.status === 'quarantined').length;
-  const totalActiveFarmBirds = birds.filter((b) => b.status === 'active' || b.status === 'broody' || b.status === 'quarantined').length;
+  const totalActiveFarmBirds = verifiedBirds.filter((b) => b.status === 'active' || b.status === 'broody' || b.status === 'quarantined').length;
   const lowFeedCoops = filteredCoops.filter(isLowFeed);
   const today = todayIso();
   const overdueTasks = filteredTasks.filter((t) => t.nextDueDate <= today).length;
@@ -237,7 +238,7 @@ export function DashboardView({
                     type="button"
                     onClick={onSeedSample}
                     disabled={seeding}
-                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-60 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-60 cursor-pointer"
                   >
                     <Database className="w-4 h-4" />
                     {seeding ? 'Loading Sample Data...' : 'Load Sample Homestead Data'}
@@ -256,7 +257,7 @@ export function DashboardView({
           </div>
           <div className="md:col-span-5 h-44 rounded-lg overflow-hidden bg-[#E2E8F0]">
             <img
-              src="/src/assets/images/fresh_eggs_basket_1797787264453.jpg"
+              src={new URL('../assets/images/fresh_eggs_basket_1797787264453.jpg', import.meta.url).href}
               alt="Fresh farm eggs in wire basket"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
@@ -291,7 +292,7 @@ export function DashboardView({
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-[#E5B887] text-[#78350F] rounded-lg hover:bg-[#FEF3E2] cursor-pointer whitespace-nowrap"
               >
                 <Bell className="w-3.5 h-3.5" />
-                Enable Push Alerts
+                Enable Browser Alerts
               </button>
             )}
             <button
@@ -313,7 +314,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onQuickLogEggs(6)}
-            className="text-xs text-[#166534] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
+            className="text-xs text-[#006045] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
           >
             <Egg className="w-3.5 h-3.5" />
             Quick +6 eggs
@@ -342,7 +343,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate('meat')}
-            className="text-xs text-[#166534] hover:underline font-medium cursor-pointer"
+            className="text-xs text-[#006045] hover:underline font-medium cursor-pointer"
           >
             Open meat logs
           </button>
@@ -357,7 +358,7 @@ export function DashboardView({
           <button
             type="button"
             onClick={() => onNavigate(pendingItems.length > 0 && role === 'owner' ? 'team' : 'schedule')}
-            className="text-xs text-[#166534] hover:underline font-medium cursor-pointer"
+            className="text-xs text-[#006045] hover:underline font-medium cursor-pointer"
           >
             {pendingItems.length > 0 && role === 'owner' ? 'Review worker entries' : 'Open schedules'}
           </button>
@@ -393,8 +394,8 @@ export function DashboardView({
               <AreaChart data={eggChartData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
                 <defs>
                   <linearGradient id="eggFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#166534" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#166534" stopOpacity={0} />
+                    <stop offset="5%" stopColor="#006045" stopOpacity={0.2} />
+                    <stop offset="95%" stopColor="#006045" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
@@ -407,7 +408,7 @@ export function DashboardView({
                     fontSize: 12,
                   }}
                 />
-                <Area type="monotone" dataKey="eggs" name="Eggs" stroke="#166534" strokeWidth={2} fill="url(#eggFill)" />
+                <Area type="monotone" dataKey="eggs" name="Eggs" stroke="#006045" strokeWidth={2} fill="url(#eggFill)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -435,7 +436,7 @@ export function DashboardView({
                 <ReferenceLine x={25} stroke="#D97706" strokeDasharray="4 4" />
                 <Bar dataKey="pct" radius={[0, 4, 4, 0]} barSize={22}>
                   {feedChartData.map((entry, i) => (
-                    <Cell key={i} fill={entry.low ? '#D97706' : '#166534'} />
+                    <Cell key={i} fill={entry.low ? '#D97706' : '#006045'} />
                   ))}
                 </Bar>
               </BarChart>
@@ -455,7 +456,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate('meat')}
-              className="text-xs font-medium text-[#166534] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[#006045] hover:underline cursor-pointer"
             >
               Manage meat logs
             </button>
@@ -473,7 +474,7 @@ export function DashboardView({
                   <YAxis tick={{ fontSize: 11, fill: '#475569' }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={{ borderRadius: 8, border: '1px solid #E2E8F0', fontSize: 12 }} />
                   <Bar dataKey="live" name="Live lbs" fill="#94A3B8" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="dressed" name="Dressed lbs" fill="#166534" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="dressed" name="Dressed lbs" fill="#006045" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -489,7 +490,7 @@ export function DashboardView({
             <button
               type="button"
               onClick={() => onNavigate(pendingItems.length > 0 && role === 'owner' ? 'team' : 'coops')}
-              className="text-xs font-medium text-[#166534] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[#006045] hover:underline cursor-pointer"
             >
               View all
             </button>
@@ -509,7 +510,7 @@ export function DashboardView({
                     <button
                       type="button"
                       onClick={() => onVerifyItem(item.type, item.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#166534] text-white rounded-md hover:bg-[#14532D] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium bg-[#006045] text-white rounded-md hover:bg-[#007A55] cursor-pointer"
                     >
                       <Check className="w-3.5 h-3.5" />
                       Verify
@@ -529,7 +530,7 @@ export function DashboardView({
           ) : (
             <div className="divide-y divide-[#E2E8F0]">
               {coops.map((c) => {
-                const coopActiveBirds = birds.filter((b) => b.coopId === c.id && b.status !== 'harvested' && b.status !== 'sold' && b.status !== 'deceased');
+                const coopActiveBirds = verifiedBirds.filter((b) => b.coopId === c.id && b.status !== 'harvested' && b.status !== 'sold' && b.status !== 'deceased');
                 const count = coopActiveBirds.length;
                 const nextSlaughter = coopActiveBirds
                   .map((b) => b.slaughterDate || '')
@@ -552,14 +553,14 @@ export function DashboardView({
                             ? 'text-[#B91C1C]'
                             : slaughterDays !== null && slaughterDays <= 7
                               ? 'text-[#D97706]'
-                              : 'text-[#166534]'
+                              : 'text-[#006045]'
                         }`}>
                           Next slaughter: {nextSlaughter} ({formatSlaughterCountdown(nextSlaughter)})
                         </p>
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                      <p className={`text-sm font-mono tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#15803D]'}`}>
+                      <p className={`text-sm font-mono tabular-nums font-medium ${low ? 'text-[#D97706]' : 'text-[#007A55]'}`}>
                         {pct}% feed {low ? '(Low)' : ''}
                       </p>
                       <p className="text-xs text-[#475569] tabular-nums">

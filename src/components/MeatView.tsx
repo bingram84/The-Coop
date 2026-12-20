@@ -16,6 +16,7 @@ export function MeatView({
   birds,
   logs,
   role,
+  canExport,
   selectedCoopId,
   onLogMeat,
   onUpdateSlaughterDate,
@@ -26,6 +27,7 @@ export function MeatView({
   birds: Bird[];
   logs: MeatLog[];
   role: MemberRole;
+  canExport: boolean;
   selectedCoopId: string;
   onLogMeat: (input: {
     coopId: string;
@@ -70,7 +72,7 @@ export function MeatView({
   const broilerBirds = useMemo(() => {
     return birds
       .filter((b) => {
-        if (b.status === 'harvested' || b.status === 'sold' || b.status === 'deceased') return false;
+        if (b.verificationStatus !== 'verified' || b.status === 'harvested' || b.status === 'sold' || b.status === 'deceased') return false;
         const isBroiler = b.purpose === 'meat' || meatCoopIds.has(b.coopId);
         if (!isBroiler) return false;
         if (selectedCoopId !== 'all' && b.coopId !== selectedCoopId) return false;
@@ -88,7 +90,7 @@ export function MeatView({
     .slice()
     .sort((a, b) => b.date.localeCompare(a.date));
 
-  const harvestLogs = visible.filter((l) => l.entryType === 'harvest');
+  const harvestLogs = visible.filter((l) => l.entryType === 'harvest' && l.verificationStatus === 'verified');
   const totalBirdsProcessed = harvestLogs.reduce((s, l) => s + l.quantity, 0);
   const totalLive = harvestLogs.reduce((s, l) => s + l.liveWeightLbs, 0);
   const totalDressed = harvestLogs.reduce((s, l) => s + l.dressedWeightLbs, 0);
@@ -131,7 +133,7 @@ export function MeatView({
         <button
           type="button"
           onClick={() => exportMeatLogsCsv(visible, coopNames)}
-          disabled={visible.length === 0}
+          disabled={!canExport || visible.length === 0}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-white border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer whitespace-nowrap"
         >
           <Download className="w-3.5 h-3.5" />
@@ -159,7 +161,7 @@ export function MeatView({
         </div>
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-4">
           <p className="text-xs text-[#475569]">Average Dressing %</p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-[#166534] mt-1">{avgYieldPct}%</p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-[#006045] mt-1">{avgYieldPct}%</p>
         </div>
       </div>
 
@@ -167,7 +169,7 @@ export function MeatView({
       <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#166534]" />
+            <Calendar className="w-4 h-4 text-[#006045]" />
             <div>
               <h3 className="text-sm font-semibold font-display text-[#0F172A]">Broiler House Slaughter Schedule</h3>
               <p className="text-xs text-[#475569]">Target processing dates for active meat-purpose birds and broiler pens.</p>
@@ -194,7 +196,7 @@ export function MeatView({
                     ? 'text-[#B91C1C] font-medium'
                     : days <= 7
                       ? 'text-[#D97706] font-medium'
-                      : 'text-[#15803D] font-medium';
+                      : 'text-[#007A55] font-medium';
               return (
                 <div
                   key={b.id}
@@ -359,14 +361,14 @@ export function MeatView({
               type="checkbox"
               checked={withdrawalCleared}
               onChange={(e) => setWithdrawalCleared(e.target.checked)}
-              className="rounded border-[#E2E8F0] accent-[#166534]"
+              className="rounded border-[#E2E8F0] accent-[#006045]"
             />
             Medication withdrawal period cleared for food safety
           </label>
           <button
             type="submit"
             disabled={saving || coops.length === 0}
-            className="px-5 py-2 text-sm font-medium bg-[#166534] text-white rounded-lg hover:bg-[#14532D] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            className="px-5 py-2 text-sm font-medium bg-[#006045] text-white rounded-lg hover:bg-[#007A55] disabled:opacity-50 cursor-pointer whitespace-nowrap"
           >
             {saving ? 'Saving...' : 'Save Meat Log'}
           </button>
@@ -422,16 +424,16 @@ export function MeatView({
                       <td className="py-2.5 px-4 text-right font-mono tabular-nums">
                         {l.entryType === 'harvest' ? `${l.dressedWeightLbs.toFixed(1)} lb` : '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#166534]">
+                      <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#006045]">
                         {pct !== null ? `${pct}%` : '—'}
                       </td>
                       <td className="py-2.5 px-4 text-xs">
-                        <span className={l.withdrawalCleared ? 'text-[#15803D]' : 'text-[#B91C1C] font-medium'}>
+                        <span className={l.withdrawalCleared ? 'text-[#007A55]' : 'text-[#B91C1C] font-medium'}>
                           {l.withdrawalCleared ? 'Cleared' : 'Hold'}
                         </span>
                       </td>
                       <td className="py-2.5 px-4 text-xs">
-                        <span className={l.verificationStatus === 'verified' ? 'text-[#15803D] font-medium' : 'text-[#D97706] font-medium'}>
+                        <span className={l.verificationStatus === 'verified' ? 'text-[#007A55] font-medium' : 'text-[#D97706] font-medium'}>
                           {l.verificationStatus === 'verified' ? 'Verified' : 'Pending'}
                         </span>
                       </td>
@@ -442,7 +444,7 @@ export function MeatView({
                               <button
                                 type="button"
                                 onClick={() => onVerify(l.id)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#166534] text-white rounded cursor-pointer"
+                                className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium bg-[#006045] text-white rounded cursor-pointer"
                               >
                                 <Check className="w-3 h-3" />
                                 Verify

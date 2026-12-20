@@ -13,7 +13,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
       <button
         type="button"
         onClick={() => void install()}
-        className={`inline-flex items-center justify-center gap-2 font-medium rounded-xl bg-[#166534] text-white hover:bg-[#14532D] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap ${
+        className={`inline-flex items-center justify-center gap-2 font-medium rounded-xl bg-[#006045] text-white hover:bg-[#007A55] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap ${
           compact ? 'px-3 py-2 text-xs min-h-[38px]' : 'w-full px-4 py-3 text-sm min-h-[44px]'
         }`}
       >
@@ -59,7 +59,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="w-full min-h-[44px] rounded-xl bg-[#166534] text-white text-sm font-medium cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-[#006045] text-white text-sm font-medium cursor-pointer"
               >
                 Got it
               </button>
@@ -83,7 +83,7 @@ export function OfflineIndicator() {
       className="w-full bg-[#D97706] text-white px-4 py-1.5 text-xs font-medium flex items-center justify-center gap-2 shrink-0"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      <span>Offline — changes will sync when back online.</span>
+      <span>Offline — queued changes sync when the app is open and online.</span>
     </div>
   );
 }

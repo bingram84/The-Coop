@@ -1,0 +1,16 @@
+{
+  "firestore": [
+    {
+      "database": "ai-studio-c1bb393e-aebe-4587-86ad-42bcc263bc4b",
+      "rules": "firestore.rules"
+    }
+  ],
+  "hosting": {
+    "site": "qklabs-the-coop-560395790120",
+    "public": "dist-hosting",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/the-coop/**", "destination": "/the-coop/index.html" }
+    ]
+  }
+}

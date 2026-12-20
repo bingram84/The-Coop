@@ -280,6 +280,20 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'defaultFarmId', 'activeFarmId', 'joinedFarmIds', 'updatedAt']);
       allow delete: if false;
 
+      match /feedOperations/{operationId} {
+        allow get: if isVerifiedUser() && request.auth.uid == userId && isValidId(operationId);
+        allow list: if false;
+        allow create: if isVerifiedUser() &&
+          request.auth.uid == userId &&
+          isValidId(operationId) &&
+          incoming().keys().hasAll(['farmId', 'kind', 'createdAt']) &&
+          incoming().keys().hasOnly(['farmId', 'kind', 'createdAt']) &&
+          isValidId(incoming().farmId) &&
+          incoming().kind in ['create', 'verify'] &&
+          incoming().createdAt == request.time;
+        allow update, delete: if false;
+      }
+
       match /private/{docId} {
         allow get: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
         allow list: if false;
@@ -341,6 +355,9 @@ service cloud.firestore {
         isValidId(farmId) &&
         isValidFarm(incoming()) &&
         incoming().ownerId == request.auth.uid &&
+        incoming().plan == 'free' &&
+        incoming().birdLimit == 25 &&
+        incoming().workerLimit in [0, 2] &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -352,7 +369,10 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lowFeedNotifyEnabled', 'updatedAt']) ||
-          incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'birdLimit', 'workerLimit', 'updatedAt']) ||
+          (incoming().plan == 'free' &&
+            incoming().birdLimit == 25 &&
+            incoming().workerLimit in [0, 2] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'birdLimit', 'workerLimit', 'updatedAt'])) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'updatedAt'])
         );
       allow delete: if isVerifiedUser() && isValidId(farmId) && existing().ownerId == request.auth.uid;

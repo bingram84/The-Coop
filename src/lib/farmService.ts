@@ -27,6 +27,8 @@ import {
   type PlanTier,
   type UserProfile,
 } from '../types';
+import { enqueueFeedOperation } from './feedQueue';
+import { saveCoopUpdate } from './coopOperations';
 
 function clampStr(val: string, max: number): string {
   return String(val ?? '').trim().slice(0, max);
@@ -54,12 +56,12 @@ export async function ensureUserAndFarm(user: User): Promise<UserProfile> {
     if (snap.exists()) {
       const existing = snap.data() as UserProfile;
       // Refresh private email if missing
-      await setDoc(
+      void setDoc(
         privateRef,
         { uid: user.uid, email, updatedAt: serverTimestamp() },
         { merge: true }
-      ).catch(() => {
-        // Ignore non-fatal private merge failure if already synced
+      ).catch((error) => {
+        console.error('Unable to update private profile:', error);
       });
       return existing;
     }
@@ -138,11 +140,13 @@ export async function switchActiveFarm(uid: string, farmId: string): Promise<voi
 }
 
 export async function addJoinedFarmToProfile(uid: string, currentIds: string[], farmId: string): Promise<string[]> {
-  const nextIds = Array.from(new Set([...currentIds, farmId])).slice(0, 10);
+  const nextIds = Array.from(new Set([...currentIds, farmId]));
+  if (nextIds.length > 10) {
+    throw new Error('You can keep track of up to 10 farms.');
+  }
   try {
     await updateDoc(doc(db, 'users', uid), {
       joinedFarmIds: nextIds,
-      activeFarmId: farmId,
       updatedAt: serverTimestamp(),
     });
     return nextIds;
@@ -166,6 +170,7 @@ export async function updateFarmSettings(
 }
 
 export async function updateFarmPlan(farmId: string, plan: PlanTier): Promise<void> {
+  if (plan !== 'free') throw new Error('Paid subscriptions are not available yet.');
   const spec = PLAN_SPECS[plan];
   try {
     await updateDoc(doc(db, 'farms', farmId), {
@@ -234,7 +239,15 @@ export async function submitJoinRequestByCode(
 
   const displayName = clampStr(user.displayName || user.email?.split('@')[0] || 'Family Worker', 80);
   try {
-    await setDoc(doc(db, 'farms', invite.farmId, 'joinRequests', user.uid), {
+    const requestRef = doc(db, 'farms', invite.farmId, 'joinRequests', user.uid);
+    const existing = await getDoc(requestRef);
+    if (existing.exists()) {
+      if (existing.data().status === 'rejected') {
+        throw new Error('This request was declined. Ask the farm owner to remove it before requesting again.');
+      }
+      return { farmId: invite.farmId, farmName: invite.farmName };
+    }
+    await setDoc(requestRef, {
       farmId: invite.farmId,
       uid: user.uid,
       displayName,
@@ -343,19 +356,9 @@ export async function createCoop(farmId: string, ownerUid: string, input: CoopIn
   }
 }
 
-export async function updateCoop(farmId: string, coopId: string, input: CoopInput): Promise<void> {
+export async function updateCoop(farmId: string, coopId: string, input: CoopInput, originalFeedStockLbs: number): Promise<void> {
   try {
-    await updateDoc(doc(db, 'farms', farmId, 'coops', coopId), {
-      name: clampStr(input.name, 64) || 'Coop',
-      purpose: input.purpose,
-      capacity: Math.max(1, Math.min(50000, Math.round(input.capacity))),
-      feedStockLbs: Math.max(0, Math.min(100000, Number(input.feedStockLbs) || 0)),
-      feedCapacityLbs: Math.max(1, Math.min(100000, Number(input.feedCapacityLbs) || 50)),
-      dailyFeedBurnLbs: Math.max(0, Math.min(5000, Number(input.dailyFeedBurnLbs) || 0)),
-      lowFeedThresholdPct: Math.max(5, Math.min(80, Math.round(input.lowFeedThresholdPct || 25))),
-      notes: clampStr(input.notes, 500),
-      updatedAt: serverTimestamp(),
-    });
+    await saveCoopUpdate(db, farmId, coopId, input, originalFeedStockLbs);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `farms/${farmId}/coops/${coopId}`);
   }
@@ -496,7 +499,7 @@ export async function createEggLog(
   }
 }
 
-// ---------------- Feed Logs (Owner updates coop feed level atomically!) ----------------
+// ---------------- Feed Logs ----------------
 export async function createFeedLog(
   farmId: string,
   userUid: string,
@@ -505,71 +508,42 @@ export async function createFeedLog(
   coop: Coop,
   input: { type: 'refill' | 'usage'; amountLbs: number; feedBrand: string; costUsd: number; date: string; notes: string }
 ): Promise<void> {
-  const id = makeId('feed');
-  const isOwner = role === 'owner';
   const amount = Math.max(0.1, Math.min(50000, Number(input.amountLbs)));
-
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'farms', farmId, 'feedLogs', id), {
+  if (!Number.isFinite(amount)) throw new Error('Enter a valid feed amount.');
+  await enqueueFeedOperation({
+    id: crypto.randomUUID(),
+    uid: userUid,
     farmId,
+    createdAt: Date.now(),
+    kind: 'create',
+    logId: makeId('feed'),
     coopId: coop.id,
-    type: input.type,
-    amountLbs: amount,
-    feedBrand: clampStr(input.feedBrand, 80),
-    costUsd: Math.max(0, Math.min(100000, Number(input.costUsd) || 0)),
-    date: input.date || todayIso(),
-    notes: clampStr(input.notes, 300),
-    createdBy: userUid,
-    createdByName: clampStr(userName, 80) || 'Member',
-    verificationStatus: isOwner ? 'verified' : 'pending',
-    verifiedBy: isOwner ? userUid : '',
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    userName: clampStr(userName, 80) || 'Member',
+    role,
+    input: {
+      type: input.type,
+      amountLbs: amount,
+      feedBrand: clampStr(input.feedBrand, 80),
+      costUsd: Math.max(0, Math.min(100000, Number(input.costUsd) || 0)),
+      date: input.date || todayIso(),
+      notes: clampStr(input.notes, 300),
+    },
   });
-
-  if (isOwner) {
-    const delta = input.type === 'refill' ? amount : -amount;
-    const nextStock = Math.max(0, Math.min(coop.feedCapacityLbs, Math.round((coop.feedStockLbs + delta) * 10) / 10));
-    batch.update(doc(db, 'farms', farmId, 'coops', coop.id), {
-      feedStockLbs: nextStock,
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `farms/${farmId}/feedLogs/${id}`);
-  }
 }
 
 export async function verifyFeedLog(
   farmId: string,
   ownerUid: string,
-  logId: string,
-  coop: Coop | undefined,
-  type: 'refill' | 'usage',
-  amountLbs: number
+  logId: string
 ): Promise<void> {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'farms', farmId, 'feedLogs', logId), {
-    verificationStatus: 'verified',
-    verifiedBy: ownerUid,
-    updatedAt: serverTimestamp(),
+  await enqueueFeedOperation({
+    id: crypto.randomUUID(),
+    uid: ownerUid,
+    farmId,
+    createdAt: Date.now(),
+    kind: 'verify',
+    logId,
   });
-  if (coop) {
-    const delta = type === 'refill' ? amountLbs : -amountLbs;
-    const nextStock = Math.max(0, Math.min(coop.feedCapacityLbs, Math.round((coop.feedStockLbs + delta) * 10) / 10));
-    batch.update(doc(db, 'farms', farmId, 'coops', coop.id), {
-      feedStockLbs: nextStock,
-      updatedAt: serverTimestamp(),
-    });
-  }
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `farms/${farmId}/feedLogs/${logId}`);
-  }
 }
 
 // ---------------- Meat Logs ----------------
