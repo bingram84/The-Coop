@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithCredential, signInWithPopup, signOut, GoogleAuthProvider, type User } from 'firebase/auth';
+import { onAuthStateChanged, reauthenticateWithCredential, reauthenticateWithPopup, signInWithCredential, signInWithPopup, signOut, GoogleAuthProvider, type User } from 'firebase/auth';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 import { Capacitor } from '@capacitor/core';
 import { FirebaseAuthentication } from '@capacitor-firebase/authentication';
 import { collection, doc, onSnapshot, type SnapshotMetadata } from 'firebase/firestore';
@@ -16,6 +17,7 @@ import {
   Mic,
   MoreHorizontal,
   Package,
+  Rabbit as RabbitIcon,
   Users,
   X,
 } from 'lucide-react';
@@ -29,12 +31,15 @@ import {
   type EggLog,
   type Farm,
   type FarmMember,
+  type Hutch,
   type FeedLog,
   type JoinRequest,
   type MaintenanceTask,
   type MeatLog,
   type MemberRole,
   type NavSection,
+  type Rabbit,
+  type RabbitLitter,
   type UserProfile,
 } from './types';
 import {
@@ -87,6 +92,9 @@ import { TeamAndPlansView } from './components/TeamAndPlansView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { SignInPromptModal } from './components/SignInModal';
 import { getPreviewData } from './lib/previewData';
+import { useAndroidAds } from './lib/useAndroidAds';
+import { RabbitsView } from './components/RabbitsView';
+import { deleteHutch, saveHutch, saveLitter, saveRabbit } from './lib/rabbitService';
 
 const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -95,6 +103,7 @@ const NAV_ITEMS: Array<{ id: NavSection; label: string; icon: typeof LayoutDashb
   { id: 'feed', label: 'Feed', icon: Package },
   { id: 'meat', label: 'Meat', icon: Beef },
   { id: 'flock', label: 'Flock & Tree', icon: GitFork },
+  { id: 'rabbits', label: 'Rabbits', icon: RabbitIcon },
   { id: 'schedule', label: 'Schedules', icon: CalendarCheck },
   { id: 'team', label: 'Team & Plans', icon: Users },
 ];
@@ -109,6 +118,7 @@ const MOBILE_PRIMARY_TABS: Array<{ id: NavSection; label: string; icon: typeof L
 const MOBILE_MORE_ITEMS: Array<{ id: NavSection; label: string; desc: string; icon: typeof LayoutDashboard }> = [
   { id: 'coops', label: 'Coops & Pens', desc: 'Manage separated coops & silos', icon: Home },
   { id: 'meat', label: 'Meat Production', desc: 'Harvest weights & dressing %', icon: Beef },
+  { id: 'rabbits', label: 'Rabbits & Hutches', desc: 'Breeding, litters & target dates', icon: RabbitIcon },
   { id: 'schedule', label: 'Schedules', desc: 'Cleaning, water & health tasks', icon: CalendarCheck },
   { id: 'team', label: 'Team, Plans & Export', desc: 'Workers, billing, CSV/JSON backups', icon: Users },
 ];
@@ -125,6 +135,9 @@ export default function App() {
   const [availableFarms, setAvailableFarms] = useState<AvailableFarm[]>([]);
   const [coops, setCoops] = useState<Coop[]>([]);
   const [birds, setBirds] = useState<Bird[]>([]);
+  const [hutches, setHutches] = useState<Hutch[]>([]);
+  const [rabbits, setRabbits] = useState<Rabbit[]>([]);
+  const [litters, setLitters] = useState<RabbitLitter[]>([]);
   const [eggLogs, setEggLogs] = useState<EggLog[]>([]);
   const [feedLogs, setFeedLogs] = useState<FeedLog[]>([]);
   const [meatLogs, setMeatLogs] = useState<MeatLog[]>([]);
@@ -148,6 +161,7 @@ export default function App() {
   const [previewData] = useState(() => getPreviewData());
   const [signInModalOpen, setSignInModalOpen] = useState(false);
   const [signInActionLabel, setSignInActionLabel] = useState('save changes');
+  const androidAds = useAndroidAds(authReady, user, farm?.id === activeFarmId ? farm.plan : undefined, section, setSection);
 
   const isGuest = !user;
 
@@ -178,6 +192,9 @@ export default function App() {
         setActiveFarmId('');
         setCoops([]);
         setBirds([]);
+        setHutches([]);
+        setRabbits([]);
+        setLitters([]);
         setEggLogs([]);
         setFeedLogs([]);
         setMeatLogs([]);
@@ -223,12 +240,12 @@ export default function App() {
     !dataError &&
     pendingFeedCount === 0 &&
     !feedQueueError &&
-    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance']
+    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance', 'hutches', 'rabbits', 'rabbitLitters']
       .every((name) => syncedCollections[`${activeFarmId}:${name}`])
   );
   const farmDataLoaded = isGuest || (
     farm?.id === activeFarmId &&
-    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance']
+    ['farm', 'coops', 'birds', 'eggLogs', 'feedLogs', 'meatLogs', 'maintenance', 'hutches', 'rabbits', 'rabbitLitters']
       .every((name) => `${activeFarmId}:${name}` in syncedCollections)
   );
 
@@ -307,6 +324,9 @@ export default function App() {
     if (!authReady || !uid || !activeFarmId) return;
 
     const unsubs: Array<() => void> = [];
+    setHutches([]);
+    setRabbits([]);
+    setLitters([]);
     setSyncedCollections({});
     setDataError('');
     const setSynced = (name: string, metadata: SnapshotMetadata) => {
@@ -363,6 +383,16 @@ export default function App() {
         (err) => onListError('birds', err)
       )
     );
+
+    unsubs.push(onSnapshot(collection(db, 'farms', activeFarmId, 'hutches'), { includeMetadataChanges: true },
+      (snap) => { setSynced('hutches', snap.metadata); setHutches(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Hutch, 'id'>) }))); },
+      (error) => onListError('hutches', error)));
+    unsubs.push(onSnapshot(collection(db, 'farms', activeFarmId, 'rabbits'), { includeMetadataChanges: true },
+      (snap) => { setSynced('rabbits', snap.metadata); setRabbits(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Rabbit, 'id'>) }))); },
+      (error) => onListError('rabbits', error)));
+    unsubs.push(onSnapshot(collection(db, 'farms', activeFarmId, 'rabbitLitters'), { includeMetadataChanges: true },
+      (snap) => { setSynced('rabbitLitters', snap.metadata); setLitters(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RabbitLitter, 'id'>) }))); },
+      (error) => onListError('rabbit litters', error)));
 
     unsubs.push(
       onSnapshot(
@@ -441,10 +471,10 @@ export default function App() {
 
   const navigate = useCallback(
     (next: NavSection) => {
-      setSection(next);
+      androidAds.navigate(next);
       setMobileMenuOpen(false);
     },
-    []
+    [androidAds.navigate]
   );
 
   const handleSignIn = async () => {
@@ -472,6 +502,33 @@ export default function App() {
     await signOut(auth);
   };
 
+  const handleAccountDeletion = async () => {
+    const currentUser = auth.currentUser;
+    if (!currentUser) throw new Error('Sign in before requesting account deletion.');
+    if (Capacitor.isNativePlatform()) {
+      const result = await FirebaseAuthentication.signInWithGoogle();
+      const idToken = result.credential?.idToken;
+      if (!idToken) throw new Error('Google sign-in did not return an ID token.');
+      await reauthenticateWithCredential(currentUser, GoogleAuthProvider.credential(idToken));
+    } else {
+      await reauthenticateWithPopup(currentUser, googleProvider);
+    }
+    await currentUser.getIdToken(true);
+    const requestDeletion = httpsCallable<void, { accepted: boolean }>(
+      getFunctions(undefined, 'us-east1'),
+      'requestAccountDeletion'
+    );
+    const result = await requestDeletion();
+    if (!result.data.accepted) throw new Error('The deletion request was not accepted.');
+    showToast('Deletion requested. Contact support if you need help with your request.');
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Deletion was requested, but sign-out failed:', error);
+      throw new Error('Deletion was requested, but sign-out failed. Please sign out manually.');
+    }
+  };
+
   const handleEnablePush = async () => {
     const res = await requestPushPermission();
     setNotifStatus(res);
@@ -488,7 +545,7 @@ export default function App() {
   };
 
   const handleVerifyItem = async (
-    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance',
+    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters',
     id: string
   ) => {
     if (!requireAuth('verify entries')) return;
@@ -511,7 +568,7 @@ export default function App() {
   };
 
   const handleDeleteItem = async (
-    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance',
+    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters',
     id: string
   ) => {
     if (!requireAuth('delete records')) return;
@@ -612,20 +669,28 @@ export default function App() {
     }
   };
 
-  if (!authReady) {
+  if (!authReady || androidAds.startupPending) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
-        <div className="text-sm text-[#475569]">Loading The Coop...</div>
+        <div className="text-sm text-[#475569]">Loading Feathers and Fluff...</div>
       </div>
     );
   }
 
   const activeNav = NAV_ITEMS.find((n) => n.id === section) || NAV_ITEMS[0];
-  const isMoreSectionActive = ['coops', 'meat', 'schedule', 'team'].includes(section);
+  const isMoreSectionActive = ['coops', 'meat', 'rabbits', 'schedule', 'team'].includes(section);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#0F172A]">
       <TopBannerAd plan={activeFarm.plan} />
+      {androidAds.privacyRequired && (
+        <div className="bg-white px-4 py-1 text-right text-xs text-[#475569]">
+          <button type="button" className="underline" disabled={androidAds.privacyPending}
+            onClick={() => void androidAds.showPrivacyOptions()}>
+            Advertising privacy settings
+          </button>
+        </div>
+      )}
       <OfflineIndicator />
       {dataError && (
         <div role="alert" className="bg-[#FEF2F2] px-4 py-2 text-sm text-[#B91C1C]">
@@ -668,7 +733,7 @@ export default function App() {
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex w-60 flex-col bg-white border-r border-[#E2E8F0] shrink-0">
           <div className="h-16 px-5 flex items-center justify-between border-b border-[#E2E8F0]">
-            <span className="text-xl font-bold font-display tracking-tight text-[#0F172A]">The Coop</span>
+            <span className="text-xl font-bold font-display tracking-tight text-[#0F172A]">Feathers and Fluff</span>
             <span className="text-[11px] text-[#475569] capitalize">{role}</span>
           </div>
 
@@ -865,7 +930,7 @@ export default function App() {
         <div className="flex-1 flex flex-col min-w-0">
           <header className="sticky top-0 z-30 h-12 lg:h-16 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] px-3.5 lg:px-8 flex items-center justify-between gap-3 shrink-0 pt-safe">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="lg:hidden text-xs font-bold font-display text-[#006045] shrink-0">The Coop</span>
+              <span className="lg:hidden text-xs font-bold font-display text-[#006045] shrink-0">Feathers &amp; Fluff</span>
               <span className="lg:hidden text-[#CBD5E1] shrink-0">/</span>
               <h1 className="text-sm sm:text-base lg:text-lg font-bold font-display text-[#0F172A] truncate">
                 {activeNav.label}
@@ -949,6 +1014,9 @@ export default function App() {
                 feedLogs={displayFeedLogs}
                 meatLogs={displayMeatLogs}
                 tasks={displayTasks}
+                hutches={isGuest ? previewData.hutches : hutches}
+                rabbits={isGuest ? previewData.rabbits : rabbits}
+                litters={isGuest ? previewData.litters : litters}
                 selectedCoopId={selectedCoopId}
                 notifStatus={notifStatus}
                 onEnablePush={() => void handleEnablePush()}
@@ -1105,6 +1173,47 @@ export default function App() {
               />
             )}
 
+            {section === 'rabbits' && (
+              <RabbitsView
+                hutches={isGuest ? previewData.hutches : hutches}
+                rabbits={isGuest ? previewData.rabbits : rabbits}
+                litters={isGuest ? previewData.litters : litters}
+                role={role}
+                uid={uid}
+                isGuest={isGuest}
+                onSaveHutch={async (input, id) => {
+                  if (!requireAuth('manage hutches') || !farm) throw new Error('Sign in before managing hutches.');
+                  await saveHutch(farm.id, uid, input, id);
+                  showToast('Hutch saved.');
+                }}
+                onSaveRabbit={async (input, id) => {
+                  if (!requireAuth('manage rabbits') || !farm) throw new Error('Sign in before managing rabbits.');
+                  await saveRabbit(farm.id, uid, userName, role, input, id);
+                  showToast(role === 'owner' ? 'Rabbit saved.' : 'Rabbit submitted for owner review.');
+                }}
+                onSaveLitter={async (input, id) => {
+                  if (!requireAuth('manage litters') || !farm) throw new Error('Sign in before managing litters.');
+                  await saveLitter(farm.id, uid, userName, role, input, id);
+                  showToast(role === 'owner' ? 'Litter saved.' : 'Litter submitted for owner review.');
+                }}
+                onDeleteHutch={async (id) => {
+                  if (!requireAuth('delete hutches') || !farm) throw new Error('Sign in before deleting hutches.');
+                  await deleteHutch(farm.id, id);
+                  showToast('Hutch deleted.');
+                }}
+                onDeleteRecord={async (type, id) => {
+                  if (!requireAuth('delete records') || !farm) throw new Error('Sign in before deleting records.');
+                  await deleteRecord(farm.id, type, id);
+                  showToast('Record deleted.');
+                }}
+                onVerify={async (type, id) => {
+                  if (!requireAuth('verify entries') || !farm) throw new Error('Sign in before verifying entries.');
+                  await verifyRecord(farm.id, uid, type, id);
+                  showToast('Entry verified.');
+                }}
+              />
+            )}
+
             {section === 'schedule' && (
               <ScheduleView
                 coops={displayCoops}
@@ -1137,6 +1246,9 @@ export default function App() {
                 joinRequests={joinRequests}
                 coops={displayCoops}
                 birds={displayBirds}
+                hutches={isGuest ? previewData.hutches : hutches}
+                rabbits={isGuest ? previewData.rabbits : rabbits}
+                litters={isGuest ? previewData.litters : litters}
                 eggLogs={displayEggLogs}
                 feedLogs={displayFeedLogs}
                 meatLogs={displayMeatLogs}
@@ -1199,6 +1311,8 @@ export default function App() {
                 }}
                 onVerifyItem={(t, id) => void handleVerifyItem(t, id)}
                 onDeleteItem={(t, id) => void handleDeleteItem(t, id)}
+                onRequestAccountDeletion={!isGuest && import.meta.env.VITE_COOP_ACCOUNT_DELETION === 'enabled'
+                  ? handleAccountDeletion : undefined}
               />
             )}
             </>

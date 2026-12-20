@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Check, Copy, Download, RefreshCw, ShieldCheck, Trash2, UserPlus } from 'lucide-react';
 import {
   PLAN_SPECS,
@@ -7,12 +8,15 @@ import {
   type EggLog,
   type Farm,
   type FarmMember,
+  type Hutch,
   type FeedLog,
   type JoinRequest,
   type MaintenanceTask,
   type MeatLog,
   type MemberRole,
   type PlanTier,
+  type Rabbit,
+  type RabbitLitter,
 } from '../types';
 import {
   exportEggLogsCsv,
@@ -21,6 +25,8 @@ import {
   exportFarmRecordsJson,
   exportMaintenanceCsv,
   exportMeatLogsCsv,
+  exportRabbitsCsv,
+  exportLittersCsv,
 } from '../lib/exportUtils';
 
 export function TeamAndPlansView({
@@ -30,6 +36,9 @@ export function TeamAndPlansView({
   joinRequests,
   coops,
   birds,
+  hutches,
+  rabbits,
+  litters,
   eggLogs,
   feedLogs,
   meatLogs,
@@ -45,6 +54,7 @@ export function TeamAndPlansView({
   onSelectPlan,
   onVerifyItem,
   onDeleteItem,
+  onRequestAccountDeletion,
 }: {
   farm: Farm;
   role: MemberRole;
@@ -52,6 +62,9 @@ export function TeamAndPlansView({
   joinRequests: JoinRequest[];
   coops: Coop[];
   birds: Bird[];
+  hutches: Hutch[];
+  rabbits: Rabbit[];
+  litters: RabbitLitter[];
   eggLogs: EggLog[];
   feedLogs: FeedLog[];
   meatLogs: MeatLog[];
@@ -65,14 +78,17 @@ export function TeamAndPlansView({
   onToggleMemberStatus: (memberUid: string, next: 'active' | 'revoked') => Promise<void>;
   onRemoveMember: (memberUid: string) => Promise<void>;
   onSelectPlan: (plan: PlanTier) => Promise<void>;
-  onVerifyItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance', id: string) => void;
-  onDeleteItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance', id: string) => void;
+  onVerifyItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters', id: string) => void;
+  onDeleteItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters', id: string) => void;
+  onRequestAccountDeletion?: () => Promise<void>;
 }) {
   const [farmNameInput, setFarmNameInput] = useState(farm.name);
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [joinMessage, setJoinMessage] = useState('');
   const [copied, setCopied] = useState(false);
   const [busyPlan, setBusyPlan] = useState<PlanTier | null>(null);
+  const [deletionBusy, setDeletionBusy] = useState(false);
+  const [deletionError, setDeletionError] = useState('');
 
   const planSpec = PLAN_SPECS[farm.plan];
   const activeWorkers = members.filter((m) => m.status === 'active').length;
@@ -82,7 +98,7 @@ export function TeamAndPlansView({
 
   const pendingEntries: Array<{
     id: string;
-    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance';
+    type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters';
     label: string;
     by: string;
     date: string;
@@ -98,6 +114,12 @@ export function TeamAndPlansView({
     })),
     ...birds.filter((b) => b.verificationStatus === 'pending').map((b) => ({
       id: b.id, type: 'birds' as const, label: `Bird: ${b.name} (${b.breed})`, by: b.createdByName, date: b.hatchDate,
+    })),
+    ...rabbits.filter((r) => r.verificationStatus === 'pending').map((r) => ({
+      id: r.id, type: 'rabbits' as const, label: `Rabbit: ${r.name}`, by: r.createdByName, date: r.bredDate,
+    })),
+    ...litters.filter((l) => l.verificationStatus === 'pending').map((l) => ({
+      id: l.id, type: 'rabbitLitters' as const, label: `Litter: ${l.kitCount} babies`, by: l.createdByName, date: l.birthDate,
     })),
     ...tasks.filter((t) => t.verificationStatus === 'pending').map((t) => ({
       id: t.id, type: 'maintenance' as const, label: `Task: ${t.title}`, by: t.lastCompletedBy || 'Worker', date: t.lastCompletedDate || t.nextDueDate,
@@ -349,6 +371,51 @@ export function TeamAndPlansView({
         </div>
       </div>
 
+      <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-3">
+        <h2 className="text-lg font-bold font-display text-[#0F172A]">Account and data deletion</h2>
+        {onRequestAccountDeletion && (
+          <>
+            <p className="text-xs text-[#475569]">
+              Deleting your account also deletes farms you own and their records for all members.
+              Contributions to other farms are anonymized. Personal information in notes on shared farms
+              may require a separate support request. Cached and unsynced data may remain on your devices.
+            </p>
+            <button
+              type="button"
+              disabled={deletionBusy}
+              onClick={async () => {
+                if (!window.confirm('Delete your account and all farms you own for every member? This cannot be undone.')) return;
+                setDeletionBusy(true);
+                setDeletionError('');
+                try {
+                  await onRequestAccountDeletion();
+                } catch (error) {
+                  setDeletionError(error instanceof Error ? error.message : 'Unable to request account deletion.');
+                } finally {
+                  setDeletionBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-red-300 text-red-700 rounded-lg disabled:opacity-50"
+            >
+              {deletionBusy ? 'Submitting request...' : 'Delete my account'}
+            </button>
+            {deletionError && <p role="alert" className="text-xs text-red-700">{deletionError}</p>}
+          </>
+        )}
+        <p className="text-xs text-[#475569]">
+          Request deletion of your Feathers and Fluff account or data through QK Labs support. Submitting a request
+          does not automatically delete your data.
+        </p>
+        <a
+          href="https://qklabs.us/#contact"
+          target={Capacitor.isNativePlatform() ? '_self' : '_blank'}
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-lg hover:bg-[#F8FAFC]"
+        >
+          Request account or data deletion
+        </a>
+      </div>
+
       {/* Subscription Plans */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -426,7 +493,7 @@ export function TeamAndPlansView({
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
         <div>
           <h2 className="text-lg font-bold font-display text-[#0F172A]">Export Data Logs</h2>
-          <p className="text-xs text-[#475569]">Export farm settings, coops, birds and logs. Team access, accounts and restore are not included.</p>
+          <p className="text-xs text-[#475569]">Export farm settings, coops, birds, hutches, rabbits, litters and logs. Team access, accounts and restore are not included.</p>
           {!canExport && (
             <p role="status" className="text-xs text-[#B91C1C]">
               Exports are unavailable until all farm records have synced.
@@ -434,6 +501,8 @@ export function TeamAndPlansView({
           )}
         </div>
         <div className="flex flex-wrap gap-2.5">
+          <button type="button" disabled={!canExport} onClick={() => exportRabbitsCsv(rabbits, hutches)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-lg hover:bg-[#F8FAFC]"><Download className="w-3.5 h-3.5" /> Rabbits CSV</button>
+          <button type="button" disabled={!canExport} onClick={() => exportLittersCsv(litters, hutches, rabbits)} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border border-[#E2E8F0] rounded-lg hover:bg-[#F8FAFC]"><Download className="w-3.5 h-3.5" /> Rabbit Litters CSV</button>
           <button
             type="button"
             disabled={!canExport}
@@ -482,6 +551,9 @@ export function TeamAndPlansView({
                 farm,
                 coops,
                 birds,
+                hutches,
+                rabbits,
+                rabbitLitters: litters,
                 eggLogs,
                 feedLogs,
                 meatLogs,

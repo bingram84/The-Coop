@@ -27,12 +27,16 @@ import {
   type EggLog,
   type Farm,
   type FeedLog,
+  type Hutch,
   type MaintenanceTask,
   type MeatLog,
   type MemberRole,
   type NavSection,
+  type Rabbit,
+  type RabbitLitter,
 } from '../types';
 import type { NotificationStatus } from '../lib/notifications';
+import { litterTargetDate } from '../lib/rabbitDates';
 
 export function DashboardView({
   farm,
@@ -43,6 +47,9 @@ export function DashboardView({
   feedLogs,
   meatLogs,
   tasks,
+  hutches,
+  rabbits,
+  litters,
   selectedCoopId,
   notifStatus,
   onEnablePush,
@@ -61,14 +68,17 @@ export function DashboardView({
   feedLogs: FeedLog[];
   meatLogs: MeatLog[];
   tasks: MaintenanceTask[];
+  hutches: Hutch[];
+  rabbits: Rabbit[];
+  litters: RabbitLitter[];
   selectedCoopId: string;
   notifStatus: NotificationStatus;
   onEnablePush: () => void;
   onSeedSample: () => void;
   seeding: boolean;
   onNavigate: (section: NavSection) => void;
-  onVerifyItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance', id: string) => void;
-  onDeleteItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance', id: string) => void;
+  onVerifyItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters', id: string) => void;
+  onDeleteItem: (type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters', id: string) => void;
   onQuickLogEggs: (count: number) => void;
 }) {
   const [rangeDays, setRangeDays] = useState<7 | 30>(7);
@@ -87,6 +97,15 @@ export function DashboardView({
   const lowFeedCoops = filteredCoops.filter(isLowFeed);
   const today = todayIso();
   const overdueTasks = filteredTasks.filter((t) => t.nextDueDate <= today).length;
+  const verifiedRabbits = rabbits.filter((rabbit) => rabbit.verificationStatus === 'verified');
+  const verifiedLitters = litters.filter((litter) => litter.verificationStatus === 'verified');
+  const recordedBabies = verifiedLitters.reduce((sum, litter) => sum + litter.kitCount, 0);
+  const litterTargetDates = verifiedLitters
+    .map((litter) => litterTargetDate(litter.birthDate, litter.targetAgeWeeks))
+    .filter((date): date is string => date !== null)
+    .sort();
+  const nextLitterTarget = litterTargetDates.find((date) => date >= today);
+  const pastLitterTargets = litterTargetDates.filter((date) => date < today).length;
 
   const eggsInRange = useMemo(() => {
     const start = addDaysIso(todayIso(), -(rangeDays - 1));
@@ -153,7 +172,7 @@ export function DashboardView({
   const pendingItems = useMemo(() => {
     const items: Array<{
       id: string;
-      type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance';
+      type: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters';
       label: string;
       detail: string;
       by: string;
@@ -207,6 +226,27 @@ export function DashboardView({
           date: b.hatchDate || today,
         })
       );
+    const hutchNames = Object.fromEntries(hutches.map((hutch) => [hutch.id, hutch.name]));
+    rabbits
+      .filter((rabbit) => rabbit.verificationStatus === 'pending')
+      .forEach((rabbit) => items.push({
+        id: rabbit.id,
+        type: 'rabbits',
+        label: `Rabbit: ${rabbit.name}`,
+        detail: hutchNames[rabbit.hutchId] || 'Hutch removed',
+        by: rabbit.createdByName,
+        date: rabbit.bredDate,
+      }));
+    litters
+      .filter((litter) => litter.verificationStatus === 'pending')
+      .forEach((litter) => items.push({
+        id: litter.id,
+        type: 'rabbitLitters',
+        label: `Litter: ${litter.kitCount} babies`,
+        detail: hutchNames[litter.hutchId] || 'Hutch removed',
+        by: litter.createdByName,
+        date: litter.birthDate,
+      }));
     tasks
       .filter((t) => t.verificationStatus === 'pending')
       .forEach((t) =>
@@ -220,16 +260,16 @@ export function DashboardView({
         })
       );
     return items;
-  }, [eggLogs, feedLogs, meatLogs, birds, tasks, coopNames, today]);
+  }, [eggLogs, feedLogs, meatLogs, birds, hutches, rabbits, litters, tasks, coopNames, today]);
 
-  if (coops.length === 0) {
+  if (coops.length === 0 && hutches.length === 0 && rabbits.length === 0 && litters.length === 0) {
     return (
       <div className="bg-white border border-[#E2E8F0] rounded-xl p-8 max-w-3xl space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <div className="md:col-span-7 space-y-3">
             <h2 className="text-2xl font-bold font-display text-[#0F172A]">Welcome to {farm.name}</h2>
             <p className="text-sm text-[#475569] leading-relaxed">
-              Your farm workspace is connected to Google Cloud. Start by creating your first separated coop, or load a sample homestead with 3 coops, an 8-bird 3-generation family tree, eggs, feed alerts, meat harvests, and schedules.
+              Start with a coop for your poultry or a hutch for your rabbits, or load a sample poultry homestead.
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2">
               {role === 'owner' && (
@@ -242,6 +282,14 @@ export function DashboardView({
                   >
                     <Database className="w-4 h-4" />
                     {seeding ? 'Loading Sample Data...' : 'Load Sample Homestead Data'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('rabbits')}
+                    className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border border-[#E2E8F0] text-[#0F172A] rounded-lg hover:bg-[#F8FAFC] cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add First Hutch
                   </button>
                   <button
                     type="button"
@@ -305,6 +353,43 @@ export function DashboardView({
           </div>
         </div>
       )}
+
+      <section className="bg-white border border-[#E2E8F0] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold font-display text-[#0F172A]">Rabbits &amp; Hutches</h2>
+            <p className="text-xs text-[#475569]">All hutches on this farm; not affected by the coop filter.</p>
+          </div>
+          <button type="button" onClick={() => onNavigate('rabbits')} className="text-xs font-medium text-[#006045] hover:underline cursor-pointer">
+            Manage rabbits
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {[
+            { label: 'Rabbit records', value: verifiedRabbits.length },
+            { label: 'Hutches', value: hutches.length },
+            { label: 'Recorded litters', value: verifiedLitters.length },
+            { label: 'Babies recorded', value: recordedBabies },
+          ].map(({ label, value }) => (
+            <div key={label} className="rounded-lg bg-[#F8FAFC] p-3">
+              <p className="text-xs text-[#475569]">{label}</p>
+              <p className="mt-1 text-xl font-bold font-mono tabular-nums text-[#0F172A]">{value}</p>
+            </div>
+          ))}
+        </div>
+        <p className="text-xs text-[#475569]">
+          {verifiedRabbits.filter((rabbit) => rabbit.breedingStatus === 'bred').length} marked bred ·{' '}
+          {verifiedRabbits.filter((rabbit) => rabbit.breedingStatus === 'has_litter').length} marked as having babies.
+          Breeding status is updated manually.
+        </p>
+        <p className="text-xs text-[#475569]">
+          {nextLitterTarget ? `Next recorded litter target date: ${nextLitterTarget}` : 'No upcoming litter target dates.'}
+        </p>
+        {pastLitterTargets > 0 && (
+          <p className="text-xs text-[#92400E]">{pastLitterTargets} recorded litter target date{pastLitterTargets === 1 ? ' has' : 's have'} passed.</p>
+        )}
+        <p className="text-xs text-[#475569]">Baby totals are recorded litter counts, not a current inventory.</p>
+      </section>
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -503,7 +588,7 @@ export function DashboardView({
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-[#0F172A] truncate">{item.label}</p>
                     <p className="text-xs text-[#475569] truncate">
-                      {item.detail} · by {item.by} · {item.date}
+                      {item.detail} · by {item.by}{item.date ? ` · ${item.date}` : ''}
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">

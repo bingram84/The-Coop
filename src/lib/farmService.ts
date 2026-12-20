@@ -620,6 +620,7 @@ export async function createMaintenanceTask(
       nextDueDate: input.nextDueDate || todayIso(),
       lastCompletedDate: '',
       lastCompletedBy: '',
+      lastCompletedByUid: '',
       notes: clampStr(input.notes, 400),
       createdBy: userUid,
       verificationStatus: isOwner ? 'verified' : 'pending',
@@ -647,6 +648,7 @@ export async function completeMaintenanceTask(
     await updateDoc(doc(db, 'farms', farmId, 'maintenance', taskId), {
       lastCompletedDate: today,
       lastCompletedBy: clampStr(userName, 80) || 'Member',
+      lastCompletedByUid: userUid,
       nextDueDate,
       verificationStatus: isOwner ? 'verified' : 'pending',
       verifiedBy: isOwner ? userUid : '',
@@ -661,7 +663,7 @@ export async function completeMaintenanceTask(
 export async function verifyRecord(
   farmId: string,
   ownerUid: string,
-  subcollection: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance',
+  subcollection: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters',
   docId: string
 ): Promise<void> {
   try {
@@ -677,7 +679,7 @@ export async function verifyRecord(
 
 export async function deleteRecord(
   farmId: string,
-  subcollection: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance',
+  subcollection: 'birds' | 'eggLogs' | 'feedLogs' | 'meatLogs' | 'maintenance' | 'rabbits' | 'rabbitLitters',
   docId: string
 ): Promise<void> {
   try {
@@ -884,6 +886,7 @@ export async function seedSampleHomestead(
     batch2.set(doc(db, 'farms', farmId, 'maintenance', t.id), {
       farmId,
       ...t,
+      lastCompletedByUid: ownerUid,
       createdBy: ownerUid,
       verificationStatus: 'verified',
       verifiedBy: ownerUid,

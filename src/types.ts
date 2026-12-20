@@ -16,6 +16,7 @@ export type NavSection =
   | 'feed'
   | 'meat'
   | 'flock'
+  | 'rabbits'
   | 'schedule'
   | 'team';
 
@@ -182,6 +183,54 @@ export interface Bird {
   updatedAt?: Timestamp | null;
 }
 
+export interface Hutch {
+  id: string;
+  farmId: string;
+  name: string;
+  notes: string;
+  createdBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type RabbitBreedingStatus = 'not_breeding' | 'breeding' | 'bred' | 'has_litter';
+
+export interface Rabbit {
+  id: string;
+  farmId: string;
+  hutchId: string;
+  name: string;
+  breed: string;
+  sex: 'doe' | 'buck' | 'unknown';
+  breedingStatus: RabbitBreedingStatus;
+  bredDate: string;
+  notes: string;
+  createdBy: string;
+  createdByName: string;
+  verificationStatus: VerificationStatus;
+  verifiedBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface RabbitLitter {
+  id: string;
+  farmId: string;
+  hutchId: string;
+  damId: string;
+  sireId: string;
+  birthDate: string;
+  kitCount: number;
+  targetAgeWeeks: number;
+  notes: string;
+  createdBy: string;
+  createdByName: string;
+  verificationStatus: VerificationStatus;
+  verifiedBy: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export interface EggLog {
   id: string;
   farmId: string;
@@ -248,6 +297,7 @@ export interface MaintenanceTask {
   nextDueDate: string;
   lastCompletedDate: string;
   lastCompletedBy: string;
+  lastCompletedByUid?: string;
   notes: string;
   createdBy: string;
   verificationStatus: VerificationStatus;

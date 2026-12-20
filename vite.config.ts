@@ -5,7 +5,7 @@ import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
-  const base = mode === 'hosting' ? '/the-coop/' : '/';
+  const base = mode === 'hosting' ? '/feathers-and-fluff/' : '/';
   return {
     base,
     plugins: [
@@ -16,9 +16,9 @@ export default defineConfig(({ mode }) => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: {
           id: base,
-          name: 'The Coop',
-          short_name: 'The Coop',
-          description: 'Mobile-first multi-coop chicken farm manager for eggs, meat, feed alerts, schedules, flock lineage, and hands-free voice logging.',
+          name: 'Feathers and Fluff',
+          short_name: 'Feathers & Fluff',
+          description: 'Manage poultry and rabbits, hutches, breeding, litters, feed, and farm schedules.',
           theme_color: '#006045',
           background_color: '#F8FAFC',
           display: 'standalone',

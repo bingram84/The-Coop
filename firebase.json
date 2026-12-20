@@ -1,4 +1,12 @@
 {
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "coop",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "*.test.js", "*.log"]
+    }
+  ],
   "firestore": [
     {
       "database": "ai-studio-c1bb393e-aebe-4587-86ad-42bcc263bc4b",
@@ -9,8 +17,14 @@
     "site": "qklabs-the-coop-560395790120",
     "public": "dist-hosting",
     "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "headers": [
+      {
+        "source": "/feathers-and-fluff/sw.js",
+        "headers": [{ "key": "Cache-Control", "value": "no-store" }]
+      }
+    ],
     "rewrites": [
-      { "source": "/the-coop/**", "destination": "/the-coop/index.html" }
+      { "source": "/feathers-and-fluff/**", "destination": "/feathers-and-fluff/index.html" }
     ]
   }
 }

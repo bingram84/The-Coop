@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">The Coop</string>
-    <string name="title_activity_main">The Coop</string>
+    <string name="app_name">Feathers and Fluff</string>
+    <string name="title_activity_main">Feathers and Fluff</string>
     <string name="package_name">us.qklabs.thecoop</string>
     <string name="custom_url_scheme">us.qklabs.thecoop</string>
 </resources>

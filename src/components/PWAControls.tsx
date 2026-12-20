@@ -41,7 +41,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           <div className="fixed inset-0 z-[60] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
             <div className="w-full sm:max-w-sm bg-white rounded-t-3xl sm:rounded-2xl p-6 pb-safe space-y-4">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold font-display text-[#0F172A]">Install The Coop on iOS</h3>
+                <h3 className="text-base font-bold font-display text-[#0F172A]">Install Feathers and Fluff on iOS</h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
@@ -54,7 +54,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
               <ol className="text-sm text-[#475569] space-y-2 list-decimal list-inside">
                 <li>Tap the <strong className="text-[#0F172A]">Share</strong> button in Safari.</li>
                 <li>Scroll down and tap <strong className="text-[#0F172A]">Add to Home Screen</strong>.</li>
-                <li>Tap <strong className="text-[#0F172A]">Add</strong> to launch The Coop full screen.</li>
+                <li>Tap <strong className="text-[#0F172A]">Add</strong> to launch Feathers and Fluff full screen.</li>
               </ol>
               <button
                 type="button"

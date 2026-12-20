@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'us.qklabs.thecoop',
-  appName: 'The Coop',
+  appName: 'Feathers and Fluff',
   webDir: 'dist',
   plugins: {
     FirebaseAuthentication: {

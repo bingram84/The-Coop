@@ -1,4 +1,5 @@
-import type { Bird, Coop, EggLog, Farm, FeedLog, MaintenanceTask, MeatLog } from '../types';
+import type { Bird, Coop, EggLog, Farm, FeedLog, Hutch, MaintenanceTask, MeatLog, Rabbit, RabbitLitter } from '../types';
+import { litterTargetDate } from './rabbitDates';
 
 function escapeCsvCell(value: unknown): string {
   const str = String(value ?? '');
@@ -190,10 +191,38 @@ export function exportMaintenanceCsv(tasks: MaintenanceTask[], coopNames: Record
   );
 }
 
+export function exportRabbitsCsv(rabbits: Rabbit[], hutches: Hutch[]): void {
+  const names = Object.fromEntries(hutches.map((h) => [h.id, h.name]));
+  exportCsv(`rabbits-${new Date().toISOString().slice(0, 10)}.csv`, [
+    { key: 'name', label: 'Name' }, { key: 'breed', label: 'Breed' }, { key: 'sex', label: 'Sex' },
+    { key: 'hutch', label: 'Hutch' }, { key: 'breedingStatus', label: 'Breeding Status' },
+    { key: 'bredDate', label: 'Date Bred' }, { key: 'verificationStatus', label: 'Verification' },
+    { key: 'notes', label: 'Notes' },
+  ], rabbits.map((rabbit) => ({ ...rabbit, hutch: names[rabbit.hutchId] || rabbit.hutchId })));
+}
+
+export function exportLittersCsv(litters: RabbitLitter[], hutches: Hutch[], rabbits: Rabbit[]): void {
+  const hutchNames = Object.fromEntries(hutches.map((h) => [h.id, h.name]));
+  const rabbitNames = Object.fromEntries(rabbits.map((rabbit) => [rabbit.id, rabbit.name]));
+  exportCsv(`rabbit-litters-${new Date().toISOString().slice(0, 10)}.csv`, [
+    { key: 'birthDate', label: 'Birth Date' }, { key: 'kitCount', label: 'Babies' },
+    { key: 'hutch', label: 'Hutch' }, { key: 'dam', label: 'Mother' }, { key: 'sire', label: 'Father' },
+    { key: 'targetAgeWeeks', label: 'Target Age (Weeks)' }, { key: 'targetDate', label: 'Target Slaughter Date' },
+    { key: 'verificationStatus', label: 'Verification' }, { key: 'notes', label: 'Notes' },
+  ], litters.map((litter) => ({
+    ...litter, hutch: hutchNames[litter.hutchId] || litter.hutchId,
+    dam: rabbitNames[litter.damId] || litter.damId, sire: rabbitNames[litter.sireId] || litter.sireId,
+    targetDate: litterTargetDate(litter.birthDate, litter.targetAgeWeeks) || '',
+  })));
+}
+
 export function exportFarmRecordsJson(payload: {
   farm: Farm;
   coops: Coop[];
   birds: Bird[];
+  hutches: Hutch[];
+  rabbits: Rabbit[];
+  rabbitLitters: RabbitLitter[];
   eggLogs: EggLog[];
   feedLogs: FeedLog[];
   meatLogs: MeatLog[];

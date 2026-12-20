@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <rect width="512" height="512" rx="112" fill="#006045"/>
-  <path d="M128 242L256 138L384 242" fill="none" stroke="#FFFFFF" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M164 226V364C164 373 171 380 180 380H332C341 380 348 373 348 364V226" fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M256 228C226 228 206 264 206 298C206 327 228 346 256 346C284 346 306 327 306 298C306 264 286 228 256 228Z" fill="#ECFDF5"/>
+  <path d="M92 372C96 264 155 163 252 130C244 218 192 322 92 372Z" fill="#ECFDF5"/>
+  <path d="M90 390C130 311 175 244 222 182M128 318L122 277M158 269L153 230M140 298L182 291M172 250L211 243" fill="none" stroke="#006045" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M293 252C275 204 273 132 289 117C306 101 327 169 332 231M349 229C358 168 378 115 396 123C414 132 403 207 388 255" fill="#ECFDF5"/>
+  <path d="M334 216C281 216 252 250 252 298C252 350 289 385 340 385C391 385 428 350 428 298C428 251 395 216 345 216Z" fill="#FFFFFF"/>
+  <path d="M307 292H308M374 292H375" fill="none" stroke="#006045" stroke-width="14" stroke-linecap="round"/>
+  <path d="M330 316Q340 326 350 316M340 326V335M340 335Q329 346 320 337M340 335Q351 346 360 337" fill="none" stroke="#006045" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

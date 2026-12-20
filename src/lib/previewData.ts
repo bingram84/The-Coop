@@ -5,9 +5,12 @@ import {
   type Coop,
   type EggLog,
   type Farm,
+  type Hutch,
   type FeedLog,
   type MaintenanceTask,
   type MeatLog,
+  type Rabbit,
+  type RabbitLitter,
 } from '../types';
 
 export const PREVIEW_FARM: Farm = {
@@ -82,12 +85,26 @@ export function getPreviewData(): {
   farm: Farm;
   coops: Coop[];
   birds: Bird[];
+  hutches: Hutch[];
+  rabbits: Rabbit[];
+  litters: RabbitLitter[];
   eggLogs: EggLog[];
   feedLogs: FeedLog[];
   meatLogs: MeatLog[];
   tasks: MaintenanceTask[];
 } {
   const today = todayIso();
+  const hutches: Hutch[] = [{ id: 'preview_hutch', farmId: 'preview_farm', name: 'Garden Hutch', notes: '', createdBy: 'preview_owner' }];
+  const rabbits: Rabbit[] = [{
+    id: 'preview_rabbit', farmId: 'preview_farm', hutchId: 'preview_hutch', name: 'Hazel',
+    breed: 'Mixed', sex: 'doe', breedingStatus: 'has_litter', bredDate: addDaysIso(today, -42), notes: '',
+    createdBy: 'preview_owner', createdByName: 'Sample Data', verificationStatus: 'verified', verifiedBy: 'preview_owner',
+  }];
+  const litters: RabbitLitter[] = [{
+    id: 'preview_litter', farmId: 'preview_farm', hutchId: 'preview_hutch', damId: 'preview_rabbit', sireId: '',
+    birthDate: addDaysIso(today, -14), kitCount: 5, targetAgeWeeks: 10, notes: 'Example only; choose your own target age.',
+    createdBy: 'preview_owner', createdByName: 'Sample Data', verificationStatus: 'verified', verifiedBy: 'preview_owner',
+  }];
   const birds: Bird[] = PREVIEW_BIRDS.map((b) =>
     b.id === 'bird_atlas' ? { ...b, slaughterDate: addDaysIso(today, 9) } : b
   );
@@ -249,6 +266,9 @@ export function getPreviewData(): {
     farm: PREVIEW_FARM,
     coops: PREVIEW_COOPS,
     birds,
+    hutches,
+    rabbits,
+    litters,
     eggLogs,
     feedLogs,
     meatLogs,

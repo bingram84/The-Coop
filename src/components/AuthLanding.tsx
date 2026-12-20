@@ -21,7 +21,7 @@ export function AuthLanding({
       <header className="w-full bg-white border-b border-[#E2E8F0] pt-safe">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <a href="#top" className="text-lg sm:text-xl font-bold font-display tracking-tight text-[#0F172A] whitespace-nowrap shrink-0">
-            The Coop
+            Feathers and Fluff
           </a>
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#475569]">
             <a href="#features" className="hover:text-[#0F172A] transition-colors whitespace-nowrap shrink-0">
@@ -234,7 +234,7 @@ export function AuthLanding({
 
       <footer className="bg-[#F8FAFC] border-t border-[#E2E8F0] py-6 pb-safe">
         <div className="max-w-6xl mx-auto px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#475569]">
-          <span>The Coop — Mobile Homestead &amp; Poultry Manager</span>
+          <span>Feathers and Fluff — Poultry &amp; Rabbit Manager</span>
           <span>Google Sign-In · Cloud Firestore Sync · Installable PWA</span>
         </div>
       </footer>

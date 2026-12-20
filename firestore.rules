@@ -15,8 +15,13 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isDeletingAccount(userId) {
+      return exists(/databases/$(database)/documents/accountDeletionLocks/$(userId));
+    }
+
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && request.auth.token.email_verified == true &&
+        !isDeletingAccount(request.auth.uid);
     }
 
     function incoming() {
@@ -51,6 +56,8 @@ service cloud.firestore {
 
     function isActiveWorker(farmId) {
       return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/farms/$(farmId)) &&
+        !isDeletingAccount(get(/databases/$(database)/documents/farms/$(farmId)).data.ownerId) &&
         exists(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)).data.role == 'worker' &&
         get(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)).data.status == 'active';
@@ -58,6 +65,17 @@ service cloud.firestore {
 
     function isFarmMember(farmId) {
       return isFarmOwner(farmId) || isActiveWorker(farmId);
+    }
+
+    function isAvailableFarmReference(farmId) {
+      return isValidId(farmId) &&
+        exists(/databases/$(database)/documents/farms/$(farmId)) &&
+        !isDeletingAccount(get(/databases/$(database)/documents/farms/$(farmId)).data.ownerId);
+    }
+
+    function hasSafeNewFarmReferences() {
+      let added = incoming().joinedFarmIds.removeAll(existing().joinedFarmIds);
+      return added.size() == 0 || (added.size() == 1 && isAvailableFarmReference(added[0]));
     }
 
     function isValidUserProfile(data, userId) {
@@ -137,6 +155,43 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidHutch(data, farmId) {
+      return data.keys().hasAll(['farmId', 'name', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'name', 'notes', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId && data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+        data.notes is string && data.notes.size() <= 500 && isValidOptionalId(data.createdBy) &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
+    function isValidRabbitAudit(data, farmId) {
+      return data.farmId == farmId && isValidId(data.hutchId) &&
+        isValidOptionalId(data.createdBy) && data.createdByName is string &&
+        data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.verificationStatus in ['verified', 'pending'] && isValidOptionalId(data.verifiedBy) &&
+        data.createdAt is timestamp && data.updatedAt is timestamp &&
+        data.notes is string && data.notes.size() <= 500;
+    }
+
+    function isValidRabbit(data, farmId) {
+      return data.keys().hasAll(['farmId', 'hutchId', 'name', 'breed', 'sex', 'breedingStatus', 'bredDate', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'hutchId', 'name', 'breed', 'sex', 'breedingStatus', 'bredDate', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        isValidRabbitAudit(data, farmId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.breed is string && data.breed.size() <= 64 &&
+        data.sex in ['doe', 'buck', 'unknown'] &&
+        data.breedingStatus in ['not_breeding', 'breeding', 'bred', 'has_litter'] &&
+        (data.bredDate == '' || isValidDateStr(data.bredDate));
+    }
+
+    function isValidRabbitLitter(data, farmId) {
+      return data.keys().hasAll(['farmId', 'hutchId', 'damId', 'sireId', 'birthDate', 'kitCount', 'targetAgeWeeks', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'hutchId', 'damId', 'sireId', 'birthDate', 'kitCount', 'targetAgeWeeks', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        isValidRabbitAudit(data, farmId) && isValidOptionalId(data.damId) && isValidOptionalId(data.sireId) &&
+        isValidDateStr(data.birthDate) &&
+        data.kitCount is int && data.kitCount >= 1 && data.kitCount <= 100 &&
+        data.targetAgeWeeks is int && data.targetAgeWeeks >= 1 && data.targetAgeWeeks <= 104;
+    }
+
     function isValidCoop(data, farmId) {
       return data.keys().hasAll(['farmId', 'name', 'purpose', 'capacity', 'feedStockLbs', 'feedCapacityLbs', 'dailyFeedBurnLbs', 'lowFeedThresholdPct', 'notes', 'createdBy', 'verificationStatus', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['farmId', 'name', 'purpose', 'capacity', 'feedStockLbs', 'feedCapacityLbs', 'dailyFeedBurnLbs', 'lowFeedThresholdPct', 'notes', 'createdBy', 'verificationStatus', 'createdAt', 'updatedAt']) &&
@@ -149,7 +204,7 @@ service cloud.firestore {
         data.dailyFeedBurnLbs is number && data.dailyFeedBurnLbs >= 0 && data.dailyFeedBurnLbs <= 5000 &&
         data.lowFeedThresholdPct is number && data.lowFeedThresholdPct >= 5 && data.lowFeedThresholdPct <= 80 &&
         data.notes is string && data.notes.size() <= 500 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -172,7 +227,7 @@ service cloud.firestore {
         isValidOptionalId(data.sireId) &&
         isValidOptionalId(data.damId) &&
         data.notes is string && data.notes.size() <= 500 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
@@ -189,7 +244,7 @@ service cloud.firestore {
         data.crackedCount is number && data.crackedCount >= 0 && data.crackedCount <= 10000 &&
         isValidDateStr(data.date) &&
         data.notes is string && data.notes.size() <= 300 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
@@ -208,7 +263,7 @@ service cloud.firestore {
         data.costUsd is number && data.costUsd >= 0 && data.costUsd <= 100000 &&
         isValidDateStr(data.date) &&
         data.notes is string && data.notes.size() <= 300 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
@@ -230,7 +285,7 @@ service cloud.firestore {
         data.withdrawalCleared is bool &&
         isValidDateStr(data.date) &&
         data.notes is string && data.notes.size() <= 300 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
@@ -240,7 +295,7 @@ service cloud.firestore {
 
     function isValidMaintenanceTask(data, farmId) {
       return data.keys().hasAll(['farmId', 'coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'createdBy', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['farmId', 'coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'createdBy', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'lastCompletedByUid', 'notes', 'createdBy', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
         data.farmId == farmId &&
         isValidId(data.coopId) &&
         data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
@@ -250,8 +305,9 @@ service cloud.firestore {
         isValidDateStr(data.nextDueDate) &&
         data.lastCompletedDate is string && (data.lastCompletedDate == '' || isValidDateStr(data.lastCompletedDate)) &&
         data.lastCompletedBy is string && data.lastCompletedBy.size() <= 80 &&
+        (!('lastCompletedByUid' in data) || isValidOptionalId(data.lastCompletedByUid)) &&
         data.notes is string && data.notes.size() <= 400 &&
-        isValidId(data.createdBy) &&
+        isValidOptionalId(data.createdBy) &&
         data.verificationStatus in ['verified', 'pending'] &&
         data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
         data.createdAt is timestamp &&
@@ -268,6 +324,11 @@ service cloud.firestore {
         isValidId(userId) &&
         request.auth.uid == userId &&
         isValidUserProfile(incoming(), userId) &&
+        isValidId(incoming().defaultFarmId) &&
+        incoming().activeFarmId == incoming().defaultFarmId &&
+        incoming().joinedFarmIds == [incoming().defaultFarmId] &&
+        existsAfter(/databases/$(database)/documents/farms/$(incoming().defaultFarmId)) &&
+        getAfter(/databases/$(database)/documents/farms/$(incoming().defaultFarmId)).data.ownerId == userId &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isVerifiedUser() &&
@@ -277,6 +338,11 @@ service cloud.firestore {
         incoming().uid == existing().uid &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['joinedFarmIds']) || hasSafeNewFarmReferences()) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['activeFarmId']) ||
+          incoming().activeFarmId == '' || isAvailableFarmReference(incoming().activeFarmId)) &&
+        (!incoming().diff(existing()).affectedKeys().hasAny(['defaultFarmId']) ||
+          incoming().defaultFarmId == '' || isFarmOwner(incoming().defaultFarmId)) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'defaultFarmId', 'activeFarmId', 'joinedFarmIds', 'updatedAt']);
       allow delete: if false;
 
@@ -319,7 +385,9 @@ service cloud.firestore {
     // Farm Invites (exact-get lookup only, never enumerable)
     // ------------------------------------------------------------------
     match /farmInvites/{inviteCode} {
-      allow get: if isVerifiedUser() && isValidInviteCode(inviteCode);
+      allow get: if isVerifiedUser() && isValidInviteCode(inviteCode) &&
+        (!exists(/databases/$(database)/documents/farmInvites/$(inviteCode)) ||
+          !isDeletingAccount(existing().ownerId));
       allow list: if false;
       allow create: if isVerifiedUser() &&
         isValidInviteCode(inviteCode) &&
@@ -384,6 +452,7 @@ service cloud.firestore {
         allow create: if isValidId(farmId) &&
           isValidId(memberId) &&
           isFarmOwner(farmId) &&
+          !isDeletingAccount(memberId) &&
           isValidFarmMember(incoming(), farmId, memberId) &&
           incoming().addedBy == request.auth.uid &&
           incoming().createdAt == request.time &&
@@ -391,6 +460,7 @@ service cloud.firestore {
         allow update: if isValidId(farmId) &&
           isValidId(memberId) &&
           isFarmOwner(farmId) &&
+          !isDeletingAccount(memberId) &&
           isValidFarmMember(incoming(), farmId, memberId) &&
           incoming().farmId == existing().farmId &&
           incoming().uid == existing().uid &&
@@ -409,6 +479,8 @@ service cloud.firestore {
           isValidId(farmId) &&
           isValidId(requestUserId) &&
           request.auth.uid == requestUserId &&
+          exists(/databases/$(database)/documents/farms/$(farmId)) &&
+          !isDeletingAccount(get(/databases/$(database)/documents/farms/$(farmId)).data.ownerId) &&
           isValidJoinRequest(incoming(), farmId, requestUserId) &&
           incoming().status == 'pending' &&
           incoming().createdAt == request.time &&
@@ -419,6 +491,7 @@ service cloud.firestore {
         allow update: if isValidId(farmId) &&
           isValidId(requestUserId) &&
           isFarmOwner(farmId) &&
+          !isDeletingAccount(requestUserId) &&
           isValidJoinRequest(incoming(), farmId, requestUserId) &&
           incoming().farmId == existing().farmId &&
           incoming().uid == existing().uid &&
@@ -454,6 +527,54 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly(['feedStockLbs', 'updatedAt'])
           );
         allow delete: if isValidId(farmId) && isValidId(coopId) && isFarmOwner(farmId);
+      }
+
+      match /hutches/{hutchId} {
+        allow get, list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) && isValidId(hutchId) && isFarmOwner(farmId) &&
+          isValidHutch(incoming(), farmId) && incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(farmId) && isValidId(hutchId) && isFarmOwner(farmId) &&
+          isValidHutch(incoming(), farmId) && incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'notes', 'updatedAt']);
+        allow delete: if isValidId(farmId) && isValidId(hutchId) && isFarmOwner(farmId);
+      }
+
+      match /{rabbitCollection}/{recordId} {
+        function isRabbitCollection() {
+          return rabbitCollection in ['rabbits', 'rabbitLitters'];
+        }
+        function validRecord() {
+          return (rabbitCollection == 'rabbits' && isValidRabbit(incoming(), farmId)) ||
+            (rabbitCollection == 'rabbitLitters' && isValidRabbitLitter(incoming(), farmId));
+        }
+        function editableFields() {
+          return rabbitCollection == 'rabbits'
+            ? ['hutchId', 'name', 'breed', 'sex', 'breedingStatus', 'bredDate', 'notes', 'updatedAt']
+            : ['hutchId', 'damId', 'sireId', 'birthDate', 'kitCount', 'targetAgeWeeks', 'notes', 'updatedAt'];
+        }
+        allow get, list: if isRabbitCollection() && isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isRabbitCollection() && isValidId(farmId) && isValidId(recordId) &&
+          validRecord() && isVerifiedUser() && incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time && incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/hutches/$(incoming().hutchId)) &&
+          ((isFarmOwner(farmId) && incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid) ||
+           (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == ''));
+        allow update: if isRabbitCollection() && isValidId(farmId) && isValidId(recordId) &&
+          validRecord() && incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+          (incoming().hutchId == existing().hutchId ||
+            exists(/databases/$(database)/documents/farms/$(farmId)/hutches/$(incoming().hutchId))) &&
+          ((isFarmOwner(farmId) &&
+            (incoming().diff(existing()).affectedKeys().hasOnly(editableFields()) ||
+             (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt'])))) ||
+           (isActiveWorker(farmId) && existing().createdBy == request.auth.uid &&
+            existing().verificationStatus == 'pending' && incoming().verificationStatus == 'pending' &&
+            incoming().verifiedBy == '' && incoming().diff(existing()).affectedKeys().hasOnly(editableFields())));
+        allow delete: if isRabbitCollection() && isValidId(farmId) && isValidId(recordId) && isFarmOwner(farmId);
       }
 
       // Birds (Workers submit as pending; Owner verifies & deletes)
@@ -622,6 +743,10 @@ service cloud.firestore {
           isValidMaintenanceTask(incoming(), farmId) &&
           isVerifiedUser() &&
           incoming().createdBy == request.auth.uid &&
+          ((incoming().lastCompletedBy == '' && incoming().lastCompletedDate == '' &&
+            (!('lastCompletedByUid' in incoming()) || incoming().lastCompletedByUid == '')) ||
+            (incoming().lastCompletedBy != '' && incoming().lastCompletedDate != '' &&
+              'lastCompletedByUid' in incoming() && incoming().lastCompletedByUid == request.auth.uid)) &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time &&
           exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
@@ -636,16 +761,20 @@ service cloud.firestore {
           incoming().createdBy == existing().createdBy &&
           incoming().createdAt == existing().createdAt &&
           incoming().updatedAt == request.time &&
+          (!incoming().diff(existing()).affectedKeys().hasAny(['lastCompletedDate', 'lastCompletedBy', 'lastCompletedByUid']) ||
+            (('lastCompletedByUid' in incoming()) && incoming().lastCompletedByUid == request.auth.uid)) &&
           (
             (isFarmOwner(farmId) && (
-              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'updatedAt']) ||
-              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'lastCompletedByUid', 'notes', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'lastCompletedByUid', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt'])) ||
               (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
             )) ||
             (isActiveWorker(farmId) &&
               incoming().verificationStatus == 'pending' &&
               incoming().verifiedBy == '' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt']))
+              (!incoming().diff(existing()).affectedKeys().hasAny(['nextDueDate']) ||
+                (('lastCompletedByUid' in incoming()) && incoming().lastCompletedByUid == request.auth.uid)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'lastCompletedByUid', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt']))
           );
         allow delete: if isValidId(farmId) && isValidId(taskId) && isFarmOwner(farmId);
       }
