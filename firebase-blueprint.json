@@ -1,0 +1,247 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Publicly scoped workspace profile for an authenticated user without PII fields.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "defaultFarmId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "activeFarmId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "joinedFarmIds": { "type": "array", "description": "Bounded list of up to 10 farm IDs the user works on or owns." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "photoURL", "defaultFarmId", "activeFarmId", "joinedFarmIds", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Farm": {
+      "title": "Farm",
+      "description": "Master homestead/farm workspace owned by a single Google user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "plan": { "type": "string", "enum": ["free", "plus", "pro"] },
+        "birdLimit": { "type": "number" },
+        "workerLimit": { "type": "number" },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
+        "lowFeedNotifyEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "ownerName", "name", "plan", "birdLimit", "workerLimit", "inviteCode", "lowFeedNotifyEnabled", "createdAt", "updatedAt"]
+    },
+    "FarmInvite": {
+      "title": "FarmInvite",
+      "description": "Invite code lookup record enabling workers to request joining a farm.",
+      "type": "object",
+      "properties": {
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteCode", "farmId", "ownerId", "farmName", "active", "createdAt"]
+    },
+    "FarmMember": {
+      "title": "FarmMember",
+      "description": "RBAC membership entry for a farm worker.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "role": { "type": "string", "enum": ["worker"] },
+        "status": { "type": "string", "enum": ["active", "revoked"] },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "uid", "displayName", "role", "status", "addedBy", "createdAt", "updatedAt"]
+    },
+    "JoinRequest": {
+      "title": "JoinRequest",
+      "description": "Pending request from a family member or worker to join a farm using an invite code.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "inviteCode": { "type": "string", "minLength": 6, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "uid", "displayName", "inviteCode", "status", "createdAt", "updatedAt"]
+    },
+    "Coop": {
+      "title": "Coop",
+      "description": "Separated chicken coop housing unit with feed capacity and threshold alerts.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "purpose": { "type": "string", "enum": ["layer", "meat", "dual", "breeding", "brooder"] },
+        "capacity": { "type": "number" },
+        "feedStockLbs": { "type": "number" },
+        "feedCapacityLbs": { "type": "number" },
+        "dailyFeedBurnLbs": { "type": "number" },
+        "lowFeedThresholdPct": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "name", "purpose", "capacity", "feedStockLbs", "feedCapacityLbs", "dailyFeedBurnLbs", "lowFeedThresholdPct", "notes", "createdBy", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "Bird": {
+      "title": "Bird",
+      "description": "Named chicken record with coop assignment and sire/dam lineage.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "tagId": { "type": "string", "maxLength": 32 },
+        "breed": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sex": { "type": "string", "enum": ["hen", "rooster", "pullet", "cockerel", "chick"] },
+        "purpose": { "type": "string", "enum": ["layer", "meat", "dual", "breeding"] },
+        "status": { "type": "string", "enum": ["active", "broody", "quarantined", "harvested", "sold", "deceased"] },
+        "hatchDate": { "type": "string", "maxLength": 20 },
+        "slaughterDate": { "type": "string", "maxLength": 10, "pattern": "^(|\\d{4}-\\d{2}-\\d{2})$" },
+        "weightLbs": { "type": "number" },
+        "sireId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "damId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]*$" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "coopId", "name", "tagId", "breed", "sex", "purpose", "status", "hatchDate", "weightLbs", "sireId", "damId", "notes", "createdBy", "createdByName", "verificationStatus", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "EggLog": {
+      "title": "EggLog",
+      "description": "Daily egg collection entry for a coop.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "count": { "type": "number" },
+        "crackedCount": { "type": "number" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "coopId", "count", "crackedCount", "date", "notes", "createdBy", "createdByName", "verificationStatus", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "FeedLog": {
+      "title": "FeedLog",
+      "description": "Feed refill or consumption record for a coop.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["refill", "usage"] },
+        "amountLbs": { "type": "number" },
+        "feedBrand": { "type": "string", "maxLength": 80 },
+        "costUsd": { "type": "number" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "coopId", "type", "amountLbs", "feedBrand", "costUsd", "date", "notes", "createdBy", "createdByName", "verificationStatus", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "MeatLog": {
+      "title": "MeatLog",
+      "description": "Meat production harvest or broiler weight check record.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "birdId": { "type": "string", "maxLength": 128 },
+        "birdName": { "type": "string", "maxLength": 80 },
+        "entryType": { "type": "string", "enum": ["harvest", "weight_check"] },
+        "quantity": { "type": "number" },
+        "liveWeightLbs": { "type": "number" },
+        "dressedWeightLbs": { "type": "number" },
+        "withdrawalCleared": { "type": "boolean" },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "coopId", "birdId", "birdName", "entryType", "quantity", "liveWeightLbs", "dressedWeightLbs", "withdrawalCleared", "date", "notes", "createdBy", "createdByName", "verificationStatus", "verifiedBy", "createdAt", "updatedAt"]
+    },
+    "MaintenanceTask": {
+      "title": "MaintenanceTask",
+      "description": "Recurring coop maintenance, cleaning, or health/withdrawal schedule.",
+      "type": "object",
+      "properties": {
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coopId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "category": { "type": "string", "enum": ["cleaning", "water", "health", "biosecurity", "feed", "repair"] },
+        "frequencyDays": { "type": "number" },
+        "withdrawalDays": { "type": "number" },
+        "nextDueDate": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "lastCompletedDate": { "type": "string", "maxLength": 10 },
+        "lastCompletedBy": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending"] },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["farmId", "coopId", "title", "category", "frequencyDays", "withdrawalDays", "nextDueDate", "lastCompletedDate", "lastCompletedBy", "notes", "createdBy", "verificationStatus", "verifiedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "User workspace metadata without email PII." },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "#/entities/UserPrivateInfo" }, "description": "Owner-only private PII document." },
+    "/farms/{farmId}": { "schema": { "$ref": "#/entities/Farm" }, "description": "Farm workspace configuration, ownership, and subscription plan." },
+    "/farmInvites/{inviteCode}": { "schema": { "$ref": "#/entities/FarmInvite" }, "description": "Exact-get invite lookup records for joining a farm." },
+    "/farms/{farmId}/members/{memberId}": { "schema": { "$ref": "#/entities/FarmMember" }, "description": "Active or revoked coop workers for a farm." },
+    "/farms/{farmId}/joinRequests/{requestUserId}": { "schema": { "$ref": "#/entities/JoinRequest" }, "description": "Join requests submitted by users holding a valid invite code." },
+    "/farms/{farmId}/coops/{coopId}": { "schema": { "$ref": "#/entities/Coop" }, "description": "Coop housing units inside a farm." },
+    "/farms/{farmId}/birds/{birdId}": { "schema": { "$ref": "#/entities/Bird" }, "description": "Named flock records with lineage references." },
+    "/farms/{farmId}/eggLogs/{logId}": { "schema": { "$ref": "#/entities/EggLog" }, "description": "Egg production records." },
+    "/farms/{farmId}/feedLogs/{logId}": { "schema": { "$ref": "#/entities/FeedLog" }, "description": "Feed refill and consumption records." },
+    "/farms/{farmId}/meatLogs/{logId}": { "schema": { "$ref": "#/entities/MeatLog" }, "description": "Meat harvest and weight check logs." },
+    "/farms/{farmId}/maintenance/{taskId}": { "schema": { "$ref": "#/entities/MaintenanceTask" }, "description": "Recurring maintenance and biosecurity tasks." }
+  }
+}

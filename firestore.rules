@@ -1,0 +1,634 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Global hardened helper primitives
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidOptionalId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]*$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidInviteCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 24 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isFarmOwner(farmId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/farms/$(farmId)) &&
+        get(/databases/$(database)/documents/farms/$(farmId)).data.ownerId == request.auth.uid;
+    }
+
+    function isActiveWorker(farmId) {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)).data.role == 'worker' &&
+        get(/databases/$(database)/documents/farms/$(farmId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isFarmMember(farmId) {
+      return isFarmOwner(farmId) || isActiveWorker(farmId);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'photoURL', 'defaultFarmId', 'activeFarmId', 'joinedFarmIds', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'defaultFarmId', 'activeFarmId', 'joinedFarmIds', 'createdAt', 'updatedAt']) &&
+        data.uid == userId &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.photoURL is string && data.photoURL.size() <= 500 &&
+        isValidOptionalId(data.defaultFarmId) &&
+        isValidOptionalId(data.activeFarmId) &&
+        data.joinedFarmIds is list && data.joinedFarmIds.size() <= 10 &&
+        (data.joinedFarmIds.size() == 0 || data.joinedFarmIds[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'updatedAt']) &&
+        data.uid == userId &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 254 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFarm(data) {
+      return data.keys().hasAll(['ownerId', 'ownerName', 'name', 'plan', 'birdLimit', 'workerLimit', 'inviteCode', 'lowFeedNotifyEnabled', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'ownerName', 'name', 'plan', 'birdLimit', 'workerLimit', 'inviteCode', 'lowFeedNotifyEnabled', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 80 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.plan in ['free', 'plus', 'pro'] &&
+        data.birdLimit is number && data.birdLimit >= 0 && data.birdLimit <= 1000000 &&
+        data.workerLimit is number && data.workerLimit >= 0 && data.workerLimit <= 10000 &&
+        isValidInviteCode(data.inviteCode) &&
+        data.lowFeedNotifyEnabled is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFarmInvite(data, code) {
+      return data.keys().hasAll(['inviteCode', 'farmId', 'ownerId', 'farmName', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['inviteCode', 'farmId', 'ownerId', 'farmName', 'active', 'createdAt']) &&
+        data.inviteCode == code &&
+        isValidInviteCode(code) &&
+        isValidId(data.farmId) &&
+        isValidId(data.ownerId) &&
+        data.farmName is string && data.farmName.size() >= 1 && data.farmName.size() <= 80 &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidFarmMember(data, farmId, memberId) {
+      return data.keys().hasAll(['farmId', 'uid', 'displayName', 'role', 'status', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'uid', 'displayName', 'role', 'status', 'addedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        data.uid == memberId &&
+        isValidId(memberId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.role == 'worker' &&
+        data.status in ['active', 'revoked'] &&
+        isValidId(data.addedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidJoinRequest(data, farmId, reqUid) {
+      return data.keys().hasAll(['farmId', 'uid', 'displayName', 'inviteCode', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'uid', 'displayName', 'inviteCode', 'status', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        data.uid == reqUid &&
+        isValidId(reqUid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        isValidInviteCode(data.inviteCode) &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCoop(data, farmId) {
+      return data.keys().hasAll(['farmId', 'name', 'purpose', 'capacity', 'feedStockLbs', 'feedCapacityLbs', 'dailyFeedBurnLbs', 'lowFeedThresholdPct', 'notes', 'createdBy', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'name', 'purpose', 'capacity', 'feedStockLbs', 'feedCapacityLbs', 'dailyFeedBurnLbs', 'lowFeedThresholdPct', 'notes', 'createdBy', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 64 &&
+        data.purpose in ['layer', 'meat', 'dual', 'breeding', 'brooder'] &&
+        data.capacity is number && data.capacity >= 1 && data.capacity <= 50000 &&
+        data.feedStockLbs is number && data.feedStockLbs >= 0 && data.feedStockLbs <= 100000 &&
+        data.feedCapacityLbs is number && data.feedCapacityLbs >= 1 && data.feedCapacityLbs <= 100000 &&
+        data.dailyFeedBurnLbs is number && data.dailyFeedBurnLbs >= 0 && data.dailyFeedBurnLbs <= 5000 &&
+        data.lowFeedThresholdPct is number && data.lowFeedThresholdPct >= 5 && data.lowFeedThresholdPct <= 80 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        isValidId(data.createdBy) &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBird(data, farmId) {
+      return data.keys().hasAll(['farmId', 'coopId', 'name', 'tagId', 'breed', 'sex', 'purpose', 'status', 'hatchDate', 'weightLbs', 'sireId', 'damId', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'name', 'tagId', 'breed', 'sex', 'purpose', 'status', 'hatchDate', 'slaughterDate', 'weightLbs', 'sireId', 'damId', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        isValidId(data.coopId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.tagId is string && data.tagId.size() <= 32 &&
+        data.breed is string && data.breed.size() >= 1 && data.breed.size() <= 64 &&
+        data.sex in ['hen', 'rooster', 'pullet', 'cockerel', 'chick'] &&
+        data.purpose in ['layer', 'meat', 'dual', 'breeding'] &&
+        data.status in ['active', 'broody', 'quarantined', 'harvested', 'sold', 'deceased'] &&
+        data.hatchDate is string && data.hatchDate.size() <= 20 &&
+        (!('slaughterDate' in data) || (data.slaughterDate is string && (data.slaughterDate == '' || isValidDateStr(data.slaughterDate)))) &&
+        data.weightLbs is number && data.weightLbs >= 0 && data.weightLbs <= 50 &&
+        isValidOptionalId(data.sireId) &&
+        isValidOptionalId(data.damId) &&
+        data.notes is string && data.notes.size() <= 500 &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEggLog(data, farmId) {
+      return data.keys().hasAll(['farmId', 'coopId', 'count', 'crackedCount', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'count', 'crackedCount', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        isValidId(data.coopId) &&
+        data.count is number && data.count >= 0 && data.count <= 10000 &&
+        data.crackedCount is number && data.crackedCount >= 0 && data.crackedCount <= 10000 &&
+        isValidDateStr(data.date) &&
+        data.notes is string && data.notes.size() <= 300 &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeedLog(data, farmId) {
+      return data.keys().hasAll(['farmId', 'coopId', 'type', 'amountLbs', 'feedBrand', 'costUsd', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'type', 'amountLbs', 'feedBrand', 'costUsd', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        isValidId(data.coopId) &&
+        data.type in ['refill', 'usage'] &&
+        data.amountLbs is number && data.amountLbs > 0 && data.amountLbs <= 50000 &&
+        data.feedBrand is string && data.feedBrand.size() <= 80 &&
+        data.costUsd is number && data.costUsd >= 0 && data.costUsd <= 100000 &&
+        isValidDateStr(data.date) &&
+        data.notes is string && data.notes.size() <= 300 &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMeatLog(data, farmId) {
+      return data.keys().hasAll(['farmId', 'coopId', 'birdId', 'birdName', 'entryType', 'quantity', 'liveWeightLbs', 'dressedWeightLbs', 'withdrawalCleared', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'birdId', 'birdName', 'entryType', 'quantity', 'liveWeightLbs', 'dressedWeightLbs', 'withdrawalCleared', 'date', 'notes', 'createdBy', 'createdByName', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        isValidId(data.coopId) &&
+        data.birdId is string && data.birdId.size() <= 128 &&
+        data.birdName is string && data.birdName.size() <= 80 &&
+        data.entryType in ['harvest', 'weight_check'] &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 5000 &&
+        data.liveWeightLbs is number && data.liveWeightLbs >= 0 && data.liveWeightLbs <= 50000 &&
+        data.dressedWeightLbs is number && data.dressedWeightLbs >= 0 && data.dressedWeightLbs <= 50000 &&
+        data.withdrawalCleared is bool &&
+        isValidDateStr(data.date) &&
+        data.notes is string && data.notes.size() <= 300 &&
+        isValidId(data.createdBy) &&
+        data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMaintenanceTask(data, farmId) {
+      return data.keys().hasAll(['farmId', 'coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'createdBy', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['farmId', 'coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'createdBy', 'verificationStatus', 'verifiedBy', 'createdAt', 'updatedAt']) &&
+        data.farmId == farmId &&
+        isValidId(data.coopId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.category in ['cleaning', 'water', 'health', 'biosecurity', 'feed', 'repair'] &&
+        data.frequencyDays is number && data.frequencyDays >= 1 && data.frequencyDays <= 3650 &&
+        data.withdrawalDays is number && data.withdrawalDays >= 0 && data.withdrawalDays <= 365 &&
+        isValidDateStr(data.nextDueDate) &&
+        data.lastCompletedDate is string && (data.lastCompletedDate == '' || isValidDateStr(data.lastCompletedDate)) &&
+        data.lastCompletedBy is string && data.lastCompletedBy.size() <= 80 &&
+        data.notes is string && data.notes.size() <= 400 &&
+        isValidId(data.createdBy) &&
+        data.verificationStatus in ['verified', 'pending'] &&
+        data.verifiedBy is string && data.verifiedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Users (PII strictly isolated in /users/{userId}/private/{docId})
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'defaultFarmId', 'activeFarmId', 'joinedFarmIds', 'updatedAt']);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && request.auth.uid == userId;
+        allow list: if false;
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          request.auth.uid == userId &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          request.auth.uid == userId &&
+          isValidUserPrivateInfo(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Farm Invites (exact-get lookup only, never enumerable)
+    // ------------------------------------------------------------------
+    match /farmInvites/{inviteCode} {
+      allow get: if isVerifiedUser() && isValidInviteCode(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFarmInvite(incoming(), inviteCode) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        (
+          (exists(/databases/$(database)/documents/farms/$(incoming().farmId)) &&
+            get(/databases/$(database)/documents/farms/$(incoming().farmId)).data.ownerId == request.auth.uid) ||
+          (existsAfter(/databases/$(database)/documents/farms/$(incoming().farmId)) &&
+            getAfter(/databases/$(database)/documents/farms/$(incoming().farmId)).data.ownerId == request.auth.uid)
+        );
+      allow update: if isVerifiedUser() &&
+        isValidInviteCode(inviteCode) &&
+        isValidFarmInvite(incoming(), inviteCode) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().farmId == existing().farmId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['farmName', 'active']);
+      allow delete: if isVerifiedUser() &&
+        isValidInviteCode(inviteCode) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // Farms & Subcollections
+    // ------------------------------------------------------------------
+    match /farms/{farmId} {
+      allow get: if isValidId(farmId) && isFarmMember(farmId);
+      allow list: if isVerifiedUser() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser() &&
+        isValidId(farmId) &&
+        isValidFarm(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(farmId) &&
+        isValidFarm(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'lowFeedNotifyEnabled', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['plan', 'birdLimit', 'workerLimit', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['inviteCode', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(farmId) && existing().ownerId == request.auth.uid;
+
+      // Active/revoked workers (RBAC source of truth)
+      match /members/{memberId} {
+        allow get: if isValidId(farmId) && isValidId(memberId) && (isFarmOwner(farmId) || (isVerifiedUser() && request.auth.uid == memberId));
+        allow list: if isValidId(farmId) && isFarmOwner(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(memberId) &&
+          isFarmOwner(farmId) &&
+          isValidFarmMember(incoming(), farmId, memberId) &&
+          incoming().addedBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(farmId) &&
+          isValidId(memberId) &&
+          isFarmOwner(farmId) &&
+          isValidFarmMember(incoming(), farmId, memberId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().uid == existing().uid &&
+          incoming().addedBy == existing().addedBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'displayName', 'updatedAt']);
+        allow delete: if isValidId(farmId) && isValidId(memberId) && isFarmOwner(farmId);
+      }
+
+      // Worker join requests using valid invite code
+      match /joinRequests/{requestUserId} {
+        allow get: if isValidId(farmId) && isValidId(requestUserId) && (isFarmOwner(farmId) || (isVerifiedUser() && request.auth.uid == requestUserId));
+        allow list: if isValidId(farmId) && isFarmOwner(farmId);
+        allow create: if isVerifiedUser() &&
+          isValidId(farmId) &&
+          isValidId(requestUserId) &&
+          request.auth.uid == requestUserId &&
+          isValidJoinRequest(incoming(), farmId, requestUserId) &&
+          incoming().status == 'pending' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farmInvites/$(incoming().inviteCode)) &&
+          get(/databases/$(database)/documents/farmInvites/$(incoming().inviteCode)).data.farmId == farmId &&
+          get(/databases/$(database)/documents/farmInvites/$(incoming().inviteCode)).data.active == true;
+        allow update: if isValidId(farmId) &&
+          isValidId(requestUserId) &&
+          isFarmOwner(farmId) &&
+          isValidJoinRequest(incoming(), farmId, requestUserId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().uid == existing().uid &&
+          incoming().inviteCode == existing().inviteCode &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+        allow delete: if isValidId(farmId) && isValidId(requestUserId) && (isFarmOwner(farmId) || (isVerifiedUser() && request.auth.uid == requestUserId));
+      }
+
+      // Coops (Owner only for create/update/delete; workers read-only to prevent direct feed manipulation)
+      match /coops/{coopId} {
+        allow get: if isValidId(farmId) && isValidId(coopId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(coopId) &&
+          isValidCoop(incoming(), farmId) &&
+          isFarmOwner(farmId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().verificationStatus == 'verified' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(farmId) &&
+          isValidId(coopId) &&
+          isValidCoop(incoming(), farmId) &&
+          isFarmOwner(farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'purpose', 'capacity', 'feedStockLbs', 'feedCapacityLbs', 'dailyFeedBurnLbs', 'lowFeedThresholdPct', 'notes', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['feedStockLbs', 'updatedAt'])
+          );
+        allow delete: if isValidId(farmId) && isValidId(coopId) && isFarmOwner(farmId);
+      }
+
+      // Birds (Workers submit as pending; Owner verifies & deletes)
+      match /birds/{birdId} {
+        allow get: if isValidId(farmId) && isValidId(birdId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(birdId) &&
+          isValidBird(incoming(), farmId) &&
+          isVerifiedUser() &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
+          (
+            (isFarmOwner(farmId) && incoming().verificationStatus == 'verified') ||
+            (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == '')
+          );
+        allow update: if isValidId(farmId) &&
+          isValidId(birdId) &&
+          isValidBird(incoming(), farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isFarmOwner(farmId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'name', 'tagId', 'breed', 'sex', 'purpose', 'status', 'hatchDate', 'slaughterDate', 'weightLbs', 'sireId', 'damId', 'notes', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['slaughterDate', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
+            )) ||
+            (isActiveWorker(farmId) &&
+              existing().createdBy == request.auth.uid &&
+              existing().verificationStatus == 'pending' &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verifiedBy == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'name', 'tagId', 'breed', 'sex', 'purpose', 'status', 'hatchDate', 'slaughterDate', 'weightLbs', 'sireId', 'damId', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(farmId) && isValidId(birdId) && isFarmOwner(farmId);
+      }
+
+      // Egg Logs (Workers submit as pending; Owner verifies & deletes)
+      match /eggLogs/{logId} {
+        allow get: if isValidId(farmId) && isValidId(logId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidEggLog(incoming(), farmId) &&
+          isVerifiedUser() &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
+          (
+            (isFarmOwner(farmId) && incoming().verificationStatus == 'verified') ||
+            (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == '')
+          );
+        allow update: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidEggLog(incoming(), farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isFarmOwner(farmId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'count', 'crackedCount', 'date', 'notes', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
+            )) ||
+            (isActiveWorker(farmId) &&
+              existing().createdBy == request.auth.uid &&
+              existing().verificationStatus == 'pending' &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verifiedBy == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'count', 'crackedCount', 'date', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(farmId) && isValidId(logId) && isFarmOwner(farmId);
+      }
+
+      // Feed Logs (Workers submit as pending; Owner verifies & deletes)
+      match /feedLogs/{logId} {
+        allow get: if isValidId(farmId) && isValidId(logId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidFeedLog(incoming(), farmId) &&
+          isVerifiedUser() &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
+          (
+            (isFarmOwner(farmId) && incoming().verificationStatus == 'verified') ||
+            (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == '')
+          );
+        allow update: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidFeedLog(incoming(), farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isFarmOwner(farmId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'type', 'amountLbs', 'feedBrand', 'costUsd', 'date', 'notes', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
+            )) ||
+            (isActiveWorker(farmId) &&
+              existing().createdBy == request.auth.uid &&
+              existing().verificationStatus == 'pending' &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verifiedBy == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'type', 'amountLbs', 'feedBrand', 'costUsd', 'date', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(farmId) && isValidId(logId) && isFarmOwner(farmId);
+      }
+
+      // Meat Logs (Workers submit as pending; Owner verifies & deletes)
+      match /meatLogs/{logId} {
+        allow get: if isValidId(farmId) && isValidId(logId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidMeatLog(incoming(), farmId) &&
+          isVerifiedUser() &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
+          (
+            (isFarmOwner(farmId) && incoming().verificationStatus == 'verified') ||
+            (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == '')
+          );
+        allow update: if isValidId(farmId) &&
+          isValidId(logId) &&
+          isValidMeatLog(incoming(), farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdByName == existing().createdByName &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isFarmOwner(farmId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'birdId', 'birdName', 'entryType', 'quantity', 'liveWeightLbs', 'dressedWeightLbs', 'withdrawalCleared', 'date', 'notes', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
+            )) ||
+            (isActiveWorker(farmId) &&
+              existing().createdBy == request.auth.uid &&
+              existing().verificationStatus == 'pending' &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verifiedBy == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'birdId', 'birdName', 'entryType', 'quantity', 'liveWeightLbs', 'dressedWeightLbs', 'withdrawalCleared', 'date', 'notes', 'updatedAt']))
+          );
+        allow delete: if isValidId(farmId) && isValidId(logId) && isFarmOwner(farmId);
+      }
+
+      // Maintenance Tasks (Workers can mark complete as pending; Owner creates/verifies/deletes)
+      match /maintenance/{taskId} {
+        allow get: if isValidId(farmId) && isValidId(taskId) && isFarmMember(farmId);
+        allow list: if isValidId(farmId) && isFarmMember(farmId);
+        allow create: if isValidId(farmId) &&
+          isValidId(taskId) &&
+          isValidMaintenanceTask(incoming(), farmId) &&
+          isVerifiedUser() &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/farms/$(farmId)/coops/$(incoming().coopId)) &&
+          (
+            (isFarmOwner(farmId) && incoming().verificationStatus == 'verified') ||
+            (isActiveWorker(farmId) && incoming().verificationStatus == 'pending' && incoming().verifiedBy == '')
+          );
+        allow update: if isValidId(farmId) &&
+          isValidId(taskId) &&
+          isValidMaintenanceTask(incoming(), farmId) &&
+          incoming().farmId == existing().farmId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isFarmOwner(farmId) && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['coopId', 'title', 'category', 'frequencyDays', 'withdrawalDays', 'nextDueDate', 'lastCompletedDate', 'lastCompletedBy', 'notes', 'updatedAt']) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt'])) ||
+              (incoming().verificationStatus == 'verified' && incoming().verifiedBy == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedBy', 'updatedAt']))
+            )) ||
+            (isActiveWorker(farmId) &&
+              incoming().verificationStatus == 'pending' &&
+              incoming().verifiedBy == '' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lastCompletedDate', 'lastCompletedBy', 'nextDueDate', 'verificationStatus', 'verifiedBy', 'updatedAt']))
+          );
+        allow delete: if isValidId(farmId) && isValidId(taskId) && isFarmOwner(farmId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "The Coop",
+  "description": "Mobile-first multi-coop chicken farm manager for egg and meat production, feed alerts, maintenance schedules, flock lineage trees, hands-free voice logging, and family worker verification.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
